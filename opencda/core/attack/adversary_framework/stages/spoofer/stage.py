@@ -6,20 +6,17 @@ from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
 from dataclasses import dataclass, is_dataclass
 from functools import partial
 import logging
-import re
 from typing import Any
 
 from opencda.core.application.behavior.behavior_service_protocol import BehaviorService
 from opencda.core.application.behavior.capability import Capability
 from opencda.core.application.behavior.transport_message import TransportMessage
+from opencda.core.attack.adversary_framework.message_filter import MessageFilter, read_message_field, tokenize_message_path
 from opencda.core.attack.adversary_framework.models import AttackStageResult, Status
 from opencda.core.attack.adversary_framework.stage_registry import AttackStageRegistry
 from opencda.core.attack.adversary_framework.utils import RestoreCallback, install_output_interceptor, log_stage_object_transition, safe_clone
 
 logger = logging.getLogger("cavise.opencda.opencda.core.attack.adversary_framework.stages.spoofer")
-
-_BRACKET_INDEX_PATTERN = re.compile(r"\[(\d+)\]")
-
 
 @dataclass(frozen=True, slots=True)
 class RewriteRule:
@@ -50,6 +47,7 @@ class SpooferStage:
         self.capabilities = tuple(capabilities)
         self._restore_callbacks: list[RestoreCallback] = []
         self._rewrite_rules = self._parse_rewrite_rules(params)
+        self._message_filter = MessageFilter.from_params(params)
 
     def execute(self, services: Sequence[BehaviorService[Any, Any]]) -> AttackStageResult:
         self.deactivate()
@@ -88,7 +86,10 @@ class SpooferStage:
         capability: Capability,
         output: Any,
     ) -> Any:
-        spoofed_output = self._spoof_output_value(output)
+        if self._message_filter is None:
+            spoofed_output = self._spoof_output_value(output)
+        else:
+            spoofed_output = self._message_filter.transform_output(output, self._spoof_message)
         log_stage_object_transition(
             logger,
             stage_name=self.stage_name,
@@ -148,7 +149,7 @@ class SpooferStage:
                 raise ValueError(f"SpooferStage rewrite #{index} must define a non-empty string 'path'.")
 
             try:
-                path = cls._tokenize_path(raw_path)
+                path = tokenize_message_path(raw_path)
             except ValueError as exc:
                 raise ValueError(f"SpooferStage rewrite #{index} has invalid path '{raw_path}': {exc}") from exc
 
@@ -171,19 +172,6 @@ class SpooferStage:
         return tuple(rewrite_rules)
 
     @staticmethod
-    def _tokenize_path(raw_path: str) -> tuple[str, ...]:
-        """Split a dotted path with optional ``[N]`` index segments into atomic segments."""
-        converted = _BRACKET_INDEX_PATTERN.sub(r".\1", raw_path)
-        if "[" in converted or "]" in converted:
-            raise ValueError("brackets must enclose a non-negative integer index")
-        segments = converted.split(".")
-        if segments and segments[0] == "":
-            segments = segments[1:]
-        if not segments or any(not segment for segment in segments):
-            raise ValueError("empty path segment")
-        return tuple(segments)
-
-    @staticmethod
     def _path_exists(root: Any, path: tuple[str, ...]) -> bool:
         try:
             SpooferStage._resolve_path_value(root, path)
@@ -195,30 +183,22 @@ class SpooferStage:
     def _resolve_path_value(root: Any, path: tuple[str, ...]) -> Any:
         current = root
         for segment in path:
-            current = SpooferStage._read_child(current, segment)
+            current = read_message_field(current, segment)
         return current
 
     @staticmethod
     def _assign_path_value(root: Any, path: tuple[str, ...], value: Any) -> None:
         parent = root
         for segment in path[:-1]:
-            parent = SpooferStage._read_child(parent, segment)
+            parent = read_message_field(parent, segment)
         SpooferStage._write_child(parent, path[-1], value)
-
-    @staticmethod
-    def _read_child(parent: Any, segment: str) -> Any:
-        if isinstance(parent, Mapping):
-            return parent[segment]
-        if SpooferStage._is_sequence_index(segment) and isinstance(parent, Sequence) and not isinstance(parent, (str, bytes, bytearray)):
-            return parent[int(segment)]
-        return getattr(parent, segment)
 
     @staticmethod
     def _write_child(parent: Any, segment: str, value: Any) -> None:
         if isinstance(parent, MutableMapping):
             parent[segment] = value
             return
-        if SpooferStage._is_sequence_index(segment):
+        if segment.isdigit():
             if isinstance(parent, MutableSequence):
                 parent[int(segment)] = value
                 return
@@ -227,10 +207,6 @@ class SpooferStage:
             object.__setattr__(parent, segment, value)
             return
         setattr(parent, segment, value)
-
-    @staticmethod
-    def _is_sequence_index(segment: str) -> bool:
-        return segment.isdigit()
 
     @staticmethod
     def _apply_operation(current_value: Any, rewrite_rule: RewriteRule) -> Any:
