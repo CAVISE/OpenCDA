@@ -364,14 +364,10 @@ class AdvCoperceptionLateFusionAttack:
             half_length = target_lwh[3] / 2
             half_width = target_lwh[4] / 2
 
-            scale = max(1.0, abs(float(target_lwh[0])), abs(float(target_lwh[1])),
-                        float(half_length), float(half_width))
+            scale = max(1.0, abs(float(target_lwh[0])), abs(float(target_lwh[1])), float(half_length), float(half_width))
             tolerance = 2 * 2**-23 * scale
 
-            inside = (
-                (abs(local_x) <= half_length + tolerance)
-                & (abs(local_y) <= half_width + tolerance)
-            )
+            inside = (abs(local_x) <= half_length + tolerance) & (abs(local_y) <= half_width + tolerance)
             keep_mask = keep_mask & ~inside
         return keep_mask
 
