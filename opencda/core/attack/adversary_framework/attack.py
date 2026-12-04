@@ -153,10 +153,18 @@ class Attack:
     ) -> tuple[AttackStageResult, ...]:
         """Advance stage runtime according to configured/default lifecycle rules."""
         try:
+            self.set_simulation_tick(current_snapshot.tick)
             return self._run_stage_lifecycle(previous_snapshot, current_snapshot, available_services)
         except Exception:
             self.mark_failed()
             raise
+
+    def set_simulation_tick(self, tick: int) -> None:
+        """Update stages that use simulation time, including before activation."""
+        for stage in self.stages:
+            set_tick = getattr(stage, "set_simulation_tick", None)
+            if callable(set_tick):
+                set_tick(tick)
 
     def _run_stage_lifecycle(
         self,
