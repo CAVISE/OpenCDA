@@ -369,7 +369,10 @@ class AgentManager:
         self,
         messages: Sequence[TransportMessage[Any]],
     ) -> tuple[list[TransportMessage[Any]], dict[str, Any]]:
-        """Process one message batch in behavior-service priority order."""
+        """Process every service each tick in priority order, including empty batches.
+
+        CARLA-autopilot agents deliberately bypass behavior services.
+        """
         if self.agent.use_carla_autopilot:
             self.behavior_service_results.clear()
             self.behavior_service_states.clear()

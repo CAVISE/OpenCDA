@@ -54,8 +54,11 @@ def log_stage_object_transition(
 # TODO: Consider using a more robust cloning strategy if needed, such as copyreg or custom __deepcopy__ implementations on CARLA types.
 def safe_clone(value: Any) -> Any:
     """Clone common Python structures while tolerating opaque runtime objects such as CARLA types."""
-    if value is None or isinstance(value, (bool, int, float, str, bytes, bytearray, complex)):
+    if value is None or isinstance(value, (bool, int, float, str, bytes, complex)):
         return value
+
+    if isinstance(value, bytearray):
+        return bytearray(value)
 
     if isinstance(value, tuple):
         return tuple(safe_clone(item) for item in value)
