@@ -9,38 +9,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from opencda.scenario_testing.utils.sim_api import multi_class_vehicle_blueprint_filter
+from test.release_vehicle_catalogue import RELEASE_CLASSES
+from opencda.scenario_testing.utils.sim_api import ScenarioManager
 
 ROOT = Path(__file__).resolve().parents[1]
-# IDs/base_type attributes were reported by the running CARLA 1.0 release.
-# Preserve the established SUV/electric categories where they are more specific.
-RELEASE_CLASSES = {
-    "vehicle.ambulance.ford": ("truck", "emergency"),
-    "vehicle.bh.crossbike": ("bicycle", "bicycle"),
-    "vehicle.carlacola.actors": ("truck", "truck"),
-    "vehicle.diamondback.century": ("bicycle", "bicycle"),
-    "vehicle.dodge.charger": ("car", "passenger"),
-    "vehicle.dodgecop.charger": ("car", "authority"),
-    "vehicle.firetruck.actors": ("truck", "emergency"),
-    "vehicle.fuso.mitsubishi": ("bus", "bus"),
-    "vehicle.gazelle.omafiets": ("bicycle", "bicycle"),
-    "vehicle.harley-davidson.low_rider": ("motorcycle", "motorcycle"),
-    "vehicle.kawasaki.ninja": ("motorcycle", "motorcycle"),
-    "vehicle.kia.niro": ("car", "passenger"),
-    "vehicle.lincoln.mkz": ("car", "passenger"),
-    "vehicle.mini.cooper": ("car", "passenger"),
-    "vehicle.nissan.patrol": ("suv", "passenger"),
-    "vehicle.sprinter.mercedes": ("van", "passenger"),
-    "vehicle.taxi.ford": ("car", "taxi"),
-    "vehicle.tesla.model3": ("car", "evehicle"),
-    "vehicle.ue4.audi.tt": ("car", "passenger"),
-    "vehicle.ue4.chevrolet.impala": ("car", "passenger"),
-    "vehicle.ue4.ford.crown": ("car", "passenger"),
-    "vehicle.ue4.ford.mustang": ("car", "passenger"),
-    "vehicle.ue4.mercedes.ccc": ("car", "passenger"),
-    "vehicle.vespa.zx125": ("motorcycle", "motorcycle"),
-    "vehicle.yamaha.yzf": ("motorcycle", "motorcycle"),
-}
 
 
 class ReleaseBlueprint:
@@ -63,7 +35,7 @@ class ReleaseLibrary(list):
         raise IndexError(f"blueprint {model_id!r} not found")
 
     def filter(self, model_id):
-        return [blueprint for blueprint in self if blueprint.id == model_id]
+        return list(self) if model_id == "vehicle.*" else [blueprint for blueprint in self if blueprint.id == model_id]
 
 
 @pytest.fixture
@@ -91,10 +63,11 @@ def release_library():
 
 @pytest.fixture
 def blueprint_metadata():
-    return json.loads((ROOT / "opencda/assets/blueprint_meta/bbx_stats_0915.json").read_text())
+    return json.loads((ROOT / "opencda/assets/blueprint_meta/bbx_stats_1_0.json").read_text())
 
 
 def test_live_release_vehicle_is_classified_in_both_metadata_tables(blueprint_metadata, bridge_helper):
+    assert set(blueprint_metadata) == set(RELEASE_CLASSES)
     for model_id, classes in RELEASE_CLASSES.items():
         assert blueprint_metadata[model_id]["class"] == classes[0]
         assert bridge_helper.BridgeHelper._VTYPES[model_id]["vClass"] == classes[1]
@@ -102,7 +75,12 @@ def test_live_release_vehicle_is_classified_in_both_metadata_tables(blueprint_me
 
 def test_all_configured_traffic_classes_remain_available_with_live_release(release_library, blueprint_metadata):
     weights = {"car": 0.5, "truck": 0.1, "bus": 0.1, "bicycle": 0.1, "motorcycle": 0.1}
-    pools = {label: multi_class_vehicle_blueprint_filter(label, release_library, blueprint_metadata) for label in weights}
+    manager = ScenarioManager.__new__(ScenarioManager)
+    manager.world = SimpleNamespace(get_blueprint_library=lambda: release_library)
+    manager.bp_meta = blueprint_metadata
+    manager.bp_class_sample_prob = weights
+    manager._traffic_blueprint_pools = None
+    pools = manager._get_traffic_blueprint_pools()
     assert all(pools.values())
     assert {blueprint.id for blueprint in pools["bus"]} == {"vehicle.fuso.mitsubishi"}
     assert {blueprint.id for blueprint in pools["truck"]} == {"vehicle.ambulance.ford", "vehicle.carlacola.actors", "vehicle.firetruck.actors"}
@@ -134,11 +112,3 @@ def test_carla_release_vehicle_creates_sumo_type_with_class_and_physical_dimensi
     vehicle_type.setLength.assert_called_once_with(model_id, 6.0)
     vehicle_type.setWidth.assert_called_once_with(model_id, 2.0)
     vehicle_type.setHeight.assert_called_once_with(model_id, 3.0)
-
-
-def test_existing_legacy_and_special_categories_are_preserved(blueprint_metadata, bridge_helper):
-    assert blueprint_metadata["vehicle.lincoln.mkz_2017"]["class"] == "car"
-    assert blueprint_metadata["vehicle.lincoln.mkz_2020"]["class"] == "car"
-    assert blueprint_metadata["vehicle.nissan.patrol"]["class"] == "suv"
-    assert bridge_helper.BridgeHelper._VTYPES["vehicle.lincoln.mkz2017"]["vClass"] == "passenger"
-    assert bridge_helper.BridgeHelper._VTYPES["vehicle.tesla.model3"]["vClass"] == "evehicle"

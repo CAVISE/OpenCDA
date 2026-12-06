@@ -434,6 +434,47 @@ class TestCoperceptionModelManager:
         else:
             empty_factory.assert_not_called()
 
+    def test_npy_export_preserves_inference_and_metric_inputs_on_the_same_batches(self, manager_deps, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        points = np.arange(120, dtype=np.float32).reshape(30, 4)
+        boxes = np.arange(24, dtype=np.float32).reshape(1, 8, 3)
+        scores = np.array([0.9], dtype=np.float32)
+        ground_truth = boxes.copy()
+        snapshots = [array.copy() for array in (points, boxes, scores, ground_truth)]
+        batch = {"ego": {"origin_lidar": [points]}}
+        outputs = [(boxes, scores, ground_truth), (None, None, ground_truth)]
+
+        def save_prediction_gt(prediction, gt, cloud, timestamp, save_path):
+            for suffix, array in (("pred.npy", prediction), ("gt.npy_test", gt), ("pcd.npy", cloud)):
+                np.save(Path(save_path) / f"{timestamp:04d}_{suffix}", array)
+
+        monkeypatch.setattr(manager_deps["inference_utils"], "save_prediction_gt", save_prediction_gt)
+        contexts = []
+        for save_npy in (False, True):
+            manager = CoperceptionModelManager(DummyOpt(save_npy=save_npy, test_scenario="same_batch"), "comparison")
+            manager.data_loader = [batch]
+            manager.metrics_collector = MagicMock()
+            monkeypatch.setattr(manager_deps["inference_utils"].inference_late_fusion, "side_effect", outputs.copy())
+            manager.make_prediction(10)
+            manager.make_prediction(11)
+            contexts.append([call.args[0] for call in manager.metrics_collector.update.call_args_list])
+
+        for index, (prediction, score, gt) in enumerate(outputs):
+            for context in (contexts[0][index], contexts[1][index]):
+                assert context["pred_box_tensor"] is prediction
+                assert context["pred_score"] is score
+                assert context["gt_box_tensor"] is gt
+        for array, snapshot in zip((points, boxes, scores, ground_truth), snapshots):
+            np.testing.assert_array_equal(array, snapshot)
+        folder = tmp_path / "simulation_output/coperception/npy/same_batch_comparison/npy"
+        assert len(list(folder.glob("*_pred.npy"))) == 2
+        assert len(list(folder.glob("*_pcd.npy"))) == 2
+        np.testing.assert_array_equal(np.load(folder / "0010_pred.npy", allow_pickle=False), boxes)
+        assert np.load(folder / "0011_pred.npy", allow_pickle=False).shape == (0, 8, 3)
+        for tick in (10, 11):
+            np.testing.assert_array_equal(np.load(folder / f"{tick:04d}_pcd.npy", allow_pickle=False), points)
+            np.testing.assert_array_equal(np.load(folder / f"{tick:04d}_gt.npy_test.npy", allow_pickle=False), ground_truth)
+
     def test_make_prediction_save_vis(self, manager_deps, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
 

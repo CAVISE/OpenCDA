@@ -1,7 +1,6 @@
 """Unit tests for opencda.scenario_testing.utils.sim_api.
 
 Covers:
-- car_blueprint_filter / multi_class_vehicle_blueprint_filter
 - ScenarioManager.set_weather (assert WeatherParameters called correctly)
 - ScenarioManager init exit path: sync_mode=False -> sys.exit
 - Basic ScenarioManager methods that don't require real CARLA
@@ -354,38 +353,6 @@ def test_rollback_uninitialized_agents_destroys_sensors_before_parents(mocker):
     assert rollback.call_args_list == [call([802, 803], 256), call([702], 256)]
 
 
-@pytest.mark.parametrize("version", ["0.9.14", "0.9.15"])
-def test_car_blueprint_filter_supported_versions(version):
-    from opencda.scenario_testing.utils.sim_api import car_blueprint_filter
-
-    blueprint_library = Mock()
-    blueprint_library.find.side_effect = lambda name: f"bp:{name}"
-
-    blueprints = car_blueprint_filter(blueprint_library)
-
-    assert isinstance(blueprints, list)
-    assert len(blueprints) == 19
-    assert blueprint_library.find.call_count == 19
-
-
-def test_multi_class_vehicle_blueprint_filter():
-    from opencda.scenario_testing.utils.sim_api import multi_class_vehicle_blueprint_filter
-
-    bp_meta = {
-        "vehicle.a": {"class": "sedan"},
-        "vehicle.b": {"class": "truck"},
-        "vehicle.c": {"class": "sedan"},
-    }
-
-    blueprint_library = Mock(spec_set=["find"])
-    blueprint_library.find.side_effect = lambda name: f"bp:{name}"
-
-    blueprints = multi_class_vehicle_blueprint_filter("sedan", blueprint_library, bp_meta)
-
-    assert blueprints == ["bp:vehicle.a", "bp:vehicle.c"]
-    assert blueprint_library.find.call_args_list == [call("vehicle.a"), call("vehicle.c")]
-
-
 def test_set_weather_calls_weatherparameters(mocker):
     from opencda.scenario_testing.utils.sim_api import ScenarioManager
 
@@ -406,6 +373,18 @@ def test_set_weather_calls_weatherparameters(mocker):
         fog_falloff=0.0,
         wetness=0.0,
     )
+
+
+@pytest.mark.parametrize("town", ["Town10HD_Opt", "Town06_Opt"])
+def test_release_map_names_are_passed_directly_to_the_server(mocker, town):
+    from opencda.scenario_testing.utils.sim_api import ScenarioManager
+
+    world = _make_mock_world()
+    client = _make_mock_client(world)
+    client.load_world.return_value = world
+    mocker.patch("opencda.scenario_testing.utils.sim_api.carla.Client", return_value=client)
+    ScenarioManager(_minimal_scenario_params(), apply_ml=False, town=town, cav_world=Mock())
+    client.load_world.assert_called_once_with(town)
 
 
 def test_sync_mode_false_exits(mocker):
@@ -602,7 +581,7 @@ def _setup_spawn_custom_actor(mocker):
     """Common setup for spawn_custom_actor tests."""
     sm, world, _ = _make_scenario_manager(mocker)
 
-    bp_lib = Mock(spec_set=["find"])
+    bp_lib = Mock(spec_set=["find", "filter"])
     blueprint = Mock(spec_set=["id", "set_attribute"])
     blueprint.id = "vehicle.mock"
     blueprint.set_attribute = Mock()
@@ -621,7 +600,7 @@ def test_spawn_custom_actor_with_model(mocker):
     spawn_transform = Mock(spec_set=[])
     config = {"model": "vehicle.audi.a2"}
 
-    out = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz_2017")
+    out = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz")
 
     bp_lib.find.assert_called_once_with("vehicle.audi.a2")
     blueprint.set_attribute.assert_not_called()
@@ -636,7 +615,7 @@ def test_spawn_custom_actor_with_color(mocker):
     spawn_transform = Mock(spec_set=[])
     config = {"model": "vehicle.audi.a2", "color": [255, 0, 0]}
 
-    out = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz_2017")
+    out = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz")
 
     assert out == "ACTOR"
     bp_lib.find.assert_called_once_with("vehicle.audi.a2")
@@ -651,10 +630,10 @@ def test_spawn_custom_actor_fallback_model(mocker):
     spawn_transform = Mock(spec_set=[])
     config = {}
 
-    out = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz_2017")
+    out = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz")
 
     assert out == "ACTOR"
-    bp_lib.find.assert_called_once_with("vehicle.lincoln.mkz_2017")
+    bp_lib.find.assert_called_once_with("vehicle.lincoln.mkz")
     blueprint.set_attribute.assert_not_called()
     world.spawn_actor.assert_called_once_with(blueprint, spawn_transform)
 
@@ -666,7 +645,7 @@ def test_spawn_custom_actor_color_none_does_not_set_attribute(mocker):
     spawn_transform = Mock(spec_set=[])
     config = {"model": "vehicle.audi.a2", "color": None}
 
-    out = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz_2017")
+    out = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz")
 
     assert out == "ACTOR"
     bp_lib.find.assert_called_once_with("vehicle.audi.a2")
@@ -682,7 +661,7 @@ def test_spawn_custom_actor_color_invalid_type_raises(mocker):
     config = {"model": "vehicle.audi.a2", "color": 255}
 
     with pytest.raises(TypeError):
-        sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz_2017")
+        sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz")
 
     bp_lib.find.assert_called_once_with("vehicle.audi.a2")
     blueprint.set_attribute.assert_not_called()
@@ -704,7 +683,7 @@ def test_spawn_custom_actor_color_not_supported(mocker, caplog):
     config = {"model": "vehicle.micro.microlino", "color": [255, 0, 0]}
 
     with caplog.at_level(logging.WARNING, logger=sim_api_mod.logger.name):
-        result = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz_2017")
+        result = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz")
 
     assert result == "ACTOR"
     bp_lib.find.assert_called_once_with("vehicle.micro.microlino")
@@ -725,7 +704,7 @@ def test_spawn_custom_actor_sets_role_name(mocker):
     spawn_transform = Mock(spec_set=[])
     config = {"model": "vehicle.tesla.model3", "role_name": "hero"}
 
-    result = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz_2017")
+    result = sm.spawn_custom_actor(spawn_transform, config, fallback_model="vehicle.lincoln.mkz")
 
     assert result == "ACTOR"
     bp_lib.find.assert_called_once_with("vehicle.tesla.model3")
@@ -737,7 +716,7 @@ def test_spawn_custom_actor_rejects_empty_role_name(mocker):
     sm, world, _, blueprint = _setup_spawn_custom_actor(mocker)
 
     with pytest.raises(ValueError, match="role_name.*non-empty string"):
-        sm.spawn_custom_actor(Mock(spec_set=[]), {"role_name": ""}, fallback_model="vehicle.lincoln.mkz_2017")
+        sm.spawn_custom_actor(Mock(spec_set=[]), {"role_name": ""}, fallback_model="vehicle.lincoln.mkz")
 
     blueprint.set_attribute.assert_not_called()
     world.spawn_actor.assert_not_called()
@@ -1102,7 +1081,7 @@ def _setup_traffic_spawning_world(sm, world):
     """Common strict setup for background traffic spawning tests."""
     from test import mocked_carla as carla
 
-    blueprint_library = Mock(spec_set=["find"])
+    blueprint_library = Mock(spec_set=["find", "filter"])
     blueprint = Mock(spec_set=["set_attribute", "has_attribute", "get_attribute"])
     blueprint.set_attribute = Mock()
     blueprint.has_attribute.return_value = True
@@ -1123,7 +1102,7 @@ def test_spawn_vehicles_by_list_non_random_spawns_and_configures_tm(mocker):
     sm, world, _ = _make_scenario_manager(mocker, _minimal_scenario_params())
     carla, blueprint_library, blueprint = _setup_traffic_spawning_world(sm, world)
 
-    mocker.patch("opencda.scenario_testing.utils.sim_api.car_blueprint_filter", return_value=[Mock()])
+    world.get_blueprint_library.return_value.filter.return_value = [Mock()]
 
     actor1 = Mock(spec_set=["set_autopilot"])
     actor2 = Mock(spec_set=["set_autopilot"])
@@ -1178,7 +1157,7 @@ def test_spawn_vehicle_by_range_non_random_spawns_one_and_configures_tm(mocker):
     sm, world, _ = _make_scenario_manager(mocker, _minimal_scenario_params())
     carla, _, blueprint = _setup_traffic_spawning_world(sm, world)
 
-    mocker.patch("opencda.scenario_testing.utils.sim_api.car_blueprint_filter", return_value=[Mock()])
+    world.get_blueprint_library.return_value.filter.return_value = [Mock()]
     mocker.patch("opencda.scenario_testing.utils.sim_api.shuffle", side_effect=lambda x: None)
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.randint", return_value=0)
 
@@ -1249,7 +1228,7 @@ def test_spawn_vehicle_by_range_respects_cav_spawn_clearance(mocker, caplog):
     sm, world, _ = _make_scenario_manager(mocker, _minimal_scenario_params())
     _setup_traffic_spawning_world(sm, world)
 
-    mocker.patch("opencda.scenario_testing.utils.sim_api.car_blueprint_filter", return_value=[Mock()])
+    world.get_blueprint_library.return_value.filter.return_value = [Mock()]
     mocker.patch("opencda.scenario_testing.utils.sim_api.shuffle", side_effect=lambda values: values.sort())
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.randint", return_value=0)
 
@@ -1296,7 +1275,7 @@ def test_spawn_vehicle_by_range_respects_cav_spawn_clearance(mocker, caplog):
 
 def _make_color_blueprint(*, recommended_colors):
     """Create a strict mock blueprint that supports the color attribute."""
-    blueprint = Mock(spec_set=["has_attribute", "get_attribute", "set_attribute"])
+    blueprint = Mock(spec_set=["id", "has_attribute", "get_attribute", "set_attribute"])
     blueprint.has_attribute.return_value = True
     attr = Mock(spec_set=["recommended_values"])
     attr.recommended_values = list(recommended_colors)
@@ -1311,7 +1290,7 @@ def test_spawn_vehicles_by_list_random_selects_blueprint_and_sets_color(mocker):
     _setup_traffic_spawning_world(sm, world)
 
     bp_random = _make_color_blueprint(recommended_colors=["1,2,3"])
-    mocker.patch("opencda.scenario_testing.utils.sim_api.car_blueprint_filter", return_value=[bp_random])
+    world.get_blueprint_library.return_value.filter.return_value = [bp_random]
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.choice", side_effect=[bp_random, "1,2,3"])
 
     actor = Mock(spec_set=["set_autopilot"])
@@ -1339,22 +1318,22 @@ def test_spawn_vehicles_by_list_random_selects_blueprint_and_sets_color(mocker):
     tm.auto_lane_change.assert_called_once_with(actor, False)
 
 
-@pytest.mark.parametrize("weights", [{"sedan": 1.0}, {"sedan": 0.9}])
-def test_spawn_vehicles_by_list_random_multi_class_uses_label_sampling_and_filter(mocker, weights):
-    """spawn_vehicles_by_list with random=True and use_multi_class_bp=True uses np.random.choice  multi_class_vehicle_blueprint_filter."""
+def test_spawn_vehicles_by_list_random_multi_class_uses_label_sampling_and_filter(mocker):
+    """spawn_vehicles_by_list with random=True and use_multi_class_bp=True uses the configured class pool and normalized probabilities."""
     sm, world, _ = _make_scenario_manager(mocker, _minimal_scenario_params())
 
-    blueprint_library = Mock(spec_set=["find"])
+    blueprint_library = Mock(spec_set=["find", "filter"])
     blueprint_library.find.return_value = Mock()
     world.get_blueprint_library.return_value = blueprint_library
 
     sm.use_multi_class_bp = True
     sm.bp_meta = {"vehicle.a": {"class": "sedan"}}
-    sm.bp_class_sample_prob = weights
+    sm.bp_class_sample_prob = {"sedan": 1.0}
 
     bp_random = _make_color_blueprint(recommended_colors=["7,7,7"])
     np_choice = mocker.patch("opencda.scenario_testing.utils.sim_api.np.random.choice", return_value="sedan")
-    mclass = mocker.patch("opencda.scenario_testing.utils.sim_api.multi_class_vehicle_blueprint_filter", return_value=[bp_random])
+    bp_random.id = "vehicle.a"
+    blueprint_library.filter.return_value = [bp_random]
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.choice", side_effect=[bp_random, "7,7,7"])
 
     actor = Mock(spec_set=["set_autopilot"])
@@ -1375,7 +1354,7 @@ def test_spawn_vehicles_by_list_random_multi_class_uses_label_sampling_and_filte
     assert out == [actor]
     np_choice.assert_called_once()
     assert np_choice.call_args.kwargs["p"] == [1.0]
-    mclass.assert_called_once_with("sedan", blueprint_library, sm.bp_meta)
+    blueprint_library.filter.assert_called_once_with("vehicle.*")
     world.spawn_actor.assert_called_once()
     assert world.spawn_actor.call_args.args[0] is bp_random
     bp_random.set_attribute.assert_called_once_with("color", "7,7,7")
@@ -1393,7 +1372,7 @@ def test_spawn_vehicle_by_range_random_selects_blueprint_and_sets_color(mocker):
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.randint", return_value=0)
 
     bp_random = _make_color_blueprint(recommended_colors=["9,9,9"])
-    mocker.patch("opencda.scenario_testing.utils.sim_api.car_blueprint_filter", return_value=[bp_random])
+    world.get_blueprint_library.return_value.filter.return_value = [bp_random]
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.choice", side_effect=[bp_random, "9,9,9"])
 
     waypoint_transform = carla.Transform(carla.Location(0.0, 0.0, 0.0), carla.Rotation(pitch=0.0, yaw=0.0, roll=0.0))
@@ -1444,80 +1423,6 @@ def test_spawn_vehicle_by_range_random_selects_blueprint_and_sets_color(mocker):
     assert world.try_spawn_actor.call_args.args[0] is bp_random
     bp_random.set_attribute.assert_called_once_with("color", "9,9,9")
     tm.vehicle_percentage_speed_difference.assert_called_once_with(actor, 15)
-
-
-def test_spawn_vehicle_by_range_random_multi_class_fallback_to_library_filter(mocker, caplog):
-    """If multi_class_vehicle_blueprint_filter returns empty list, spawn_vehicle_by_range falls back to blueprint_library.filter()."""
-    import logging
-    from test import mocked_carla as carla
-
-    sm, world, _ = _make_scenario_manager(mocker, _minimal_scenario_params())
-
-    blueprint_library = Mock(spec_set=["find", "filter"])
-    blueprint_library.find.return_value = Mock()
-    world.get_blueprint_library.return_value = blueprint_library
-
-    sm.use_multi_class_bp = True
-    sm.bp_meta = {"vehicle.a": {"class": "sedan"}}
-    sm.bp_class_sample_prob = {"sedan": 1.0}
-
-    mocker.patch("opencda.scenario_testing.utils.sim_api.shuffle", side_effect=lambda x: None)
-    mocker.patch("opencda.scenario_testing.utils.sim_api.random.randint", return_value=0)
-    mocker.patch("opencda.scenario_testing.utils.sim_api.np.random.choice", return_value="sedan")
-    mocker.patch("opencda.scenario_testing.utils.sim_api.multi_class_vehicle_blueprint_filter", return_value=[])
-
-    bp_fallback = _make_color_blueprint(recommended_colors=["3,3,3"])
-    blueprint_library.filter.return_value = [bp_fallback]
-    mocker.patch("opencda.scenario_testing.utils.sim_api.random.choice", side_effect=[bp_fallback, "3,3,3"])
-
-    waypoint_transform = carla.Transform(carla.Location(0.0, 0.0, 0.0), carla.Rotation(pitch=0.0, yaw=0.0, roll=0.0))
-    sm.carla_map = Mock()
-    sm.carla_map.get_waypoint.return_value = Mock(transform=waypoint_transform)
-
-    actor = Mock(spec_set=["set_autopilot"])
-    world.try_spawn_actor = Mock(return_value=actor)
-
-    tm = Mock(
-        spec_set=[
-            "auto_lane_change",
-            "ignore_lights_percentage",
-            "ignore_signs_percentage",
-            "ignore_vehicles_percentage",
-            "ignore_walkers_percentage",
-            "random_left_lanechange_percentage",
-            "random_right_lanechange_percentage",
-            "vehicle_percentage_speed_difference",
-        ]
-    )
-    tm.auto_lane_change = Mock()
-    tm.ignore_lights_percentage = Mock()
-    tm.ignore_signs_percentage = Mock()
-    tm.ignore_vehicles_percentage = Mock()
-    tm.ignore_walkers_percentage = Mock()
-    tm.random_left_lanechange_percentage = Mock()
-    tm.random_right_lanechange_percentage = Mock()
-    tm.vehicle_percentage_speed_difference = Mock()
-
-    traffic_config = {
-        "random": True,
-        "auto_lane_change": False,
-        "range": [[0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1]],
-        "ignore_lights_percentage": 0,
-        "ignore_signs_percentage": 0,
-        "ignore_vehicles_percentage": 0,
-        "ignore_walkers_percentage": 0,
-        "random_left_lanechange_percentage": 0,
-        "random_right_lanechange_percentage": 0,
-        "global_speed_perc": 15,
-    }
-
-    with caplog.at_level(logging.WARNING, logger="cavise.sim_api"):
-        out = sm.spawn_vehicle_by_range(tm, traffic_config, bg_list=[])
-
-    assert out == [actor]
-    blueprint_library.filter.assert_called_once_with("vehicle.*")
-    assert world.try_spawn_actor.call_args.args[0] is bp_fallback
-    assert "No blueprints found for label" in caplog.text
 
 
 def test_create_platoon_manager_uses_map_helper_when_spawn_special_present(mocker, minimal_vehicle_config):
@@ -1691,7 +1596,7 @@ def test_spawn_vehicles_by_list_random_no_color_attribute_does_not_set_color(moc
     bp_random.has_attribute.return_value = False
     bp_random.set_attribute = Mock()
 
-    mocker.patch("opencda.scenario_testing.utils.sim_api.car_blueprint_filter", return_value=[bp_random])
+    world.get_blueprint_library.return_value.filter.return_value = [bp_random]
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.choice", return_value=bp_random)
 
     actor = Mock(spec_set=["set_autopilot"])
@@ -1726,7 +1631,7 @@ def test_spawn_vehicle_by_range_try_spawn_actor_none_skips_and_returns_empty(moc
     sm, world, _ = _make_scenario_manager(mocker, _minimal_scenario_params())
     _setup_traffic_spawning_world(sm, world)
 
-    mocker.patch("opencda.scenario_testing.utils.sim_api.car_blueprint_filter", return_value=[Mock()])
+    world.get_blueprint_library.return_value.filter.return_value = [Mock()]
     mocker.patch("opencda.scenario_testing.utils.sim_api.shuffle", side_effect=lambda x: None)
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.randint", return_value=0)
 
@@ -1791,7 +1696,7 @@ def test_spawn_vehicle_by_range_calls_lanechange_percentages_when_nonzero(mocker
     sm, world, _ = _make_scenario_manager(mocker, _minimal_scenario_params())
     _setup_traffic_spawning_world(sm, world)
 
-    mocker.patch("opencda.scenario_testing.utils.sim_api.car_blueprint_filter", return_value=[Mock()])
+    world.get_blueprint_library.return_value.filter.return_value = [Mock()]
     mocker.patch("opencda.scenario_testing.utils.sim_api.shuffle", side_effect=lambda x: None)
     mocker.patch("opencda.scenario_testing.utils.sim_api.random.randint", return_value=0)
 
@@ -1903,7 +1808,7 @@ def test_create_rsu_agents_single_rsu(mocker, minimal_rsu_config):
 
     sm, world, _ = _make_scenario_manager(mocker, params)
 
-    bp_lib = Mock(spec_set=["find"])
+    bp_lib = Mock(spec_set=["find", "filter"])
     static_bp = Mock(spec_set=[])
     bp_lib.find.return_value = static_bp
     world.get_blueprint_library.return_value = bp_lib

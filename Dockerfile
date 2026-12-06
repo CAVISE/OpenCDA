@@ -22,7 +22,7 @@ ENV CAVISE_MODELS_ROOT=${HOME}/cavise/models
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20260816ubuntu0.24.04.* \
+        ca-certificates=20261130ubuntu0.24.04.* \
         libsm6=2:1.2.* \
         libxext6=2:1.3.* \
         libxrender1=1:0.9.* \
@@ -53,9 +53,6 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends python3-venv=3.12.* && \
     rm -rf /var/lib/apt/lists/*
 
-# hadolint ignore=DL3022
-COPY --from=carla-server /workspace/PythonAPI/carla/dist/*cp312*x86_64.whl /tmp/carla-api/
-
 COPY opencda/requirements.txt opencda/requirements-cuda.txt /tmp/opencda-requirements/
 COPY opencda/api/requirements.txt /tmp/opencda-requirements/api/
 
@@ -66,7 +63,6 @@ RUN python3 -m venv /opt/venv && \
         wheel==0.48.0 \
     && \
     /opt/venv/bin/python -m pip install --no-cache-dir \
-        /tmp/carla-api/*.whl \
         -r /tmp/opencda-requirements/requirements.txt -r /tmp/opencda-requirements/api/requirements.txt
 
 
@@ -74,8 +70,7 @@ FROM python-opencda-dependencies AS python-opencood-dependencies
 
 COPY opencood/requirements.txt /tmp/opencood-requirements/requirements.txt
 
-RUN sed -i '/^carla==/d' /tmp/opencood-requirements/requirements.txt && \
-    /opt/venv/bin/python -m pip install --no-cache-dir \
+RUN /opt/venv/bin/python -m pip install --no-cache-dir \
         -r /tmp/opencood-requirements/requirements.txt
 
 
@@ -87,7 +82,7 @@ ENV PATH="/opt/protobuf-build-venv/bin:${PATH}"
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20260816ubuntu0.24.04.* \
+        ca-certificates=20261130ubuntu0.24.04.* \
         curl=8.5.* \
         python3=3.12.* \
         python3-venv=3.12.* \
@@ -134,7 +129,7 @@ ENV PATH="/opt/cuda-build-venv/bin:${PATH}"
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20260816ubuntu0.24.04.* \
+        ca-certificates=20261130ubuntu0.24.04.* \
         python3=3.12.* \
         python3-dev=3.12.* \
         python3-venv=3.12.* \
@@ -221,7 +216,6 @@ COPY opencood/docker/sync-cuda-artifacts.sh \
     /usr/local/bin/opencood-sync-cuda-artifacts
 
 RUN chmod 755 /usr/local/bin/opencood-sync-cuda-artifacts && \
-    sed -i '/^carla==/d' "${OPENCOOD_WORKSPACE}/requirements.txt" && \
     python -m pip install --no-cache-dir --no-build-isolation --no-deps \
         --editable "${OPENCOOD_WORKSPACE}"
 
