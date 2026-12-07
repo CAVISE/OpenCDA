@@ -802,7 +802,8 @@ def test_create_vehicle_agents_single_cav(mocker, minimal_vehicle_config):
     args = vm_mock.agent.set_destination.call_args.args
     kwargs = vm_mock.agent.set_destination.call_args.kwargs
 
-    assert args[0] == "start_loc"
+    assert args[0] == spawn_specs[0].transform.location
+    vehicle_actor.get_location.assert_not_called()
     assert isinstance(args[1], carla.Location)
     assert args[1].x == pytest.approx(1.0)
     assert args[1].y == pytest.approx(2.0)
