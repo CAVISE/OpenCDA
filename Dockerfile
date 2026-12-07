@@ -22,7 +22,7 @@ ENV CAVISE_MODELS_ROOT=${HOME}/cavise/models
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20261130ubuntu0.24.04.* \
+        ca-certificates=20* \
         libsm6=2:1.2.* \
         libxext6=2:1.3.* \
         libxrender1=1:0.9.* \
@@ -82,7 +82,7 @@ ENV PATH="/opt/protobuf-build-venv/bin:${PATH}"
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20261130ubuntu0.24.04.* \
+        ca-certificates=20* \
         curl=8.5.* \
         python3=3.12.* \
         python3-venv=3.12.* \
@@ -129,7 +129,7 @@ ENV PATH="/opt/cuda-build-venv/bin:${PATH}"
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20261130ubuntu0.24.04.* \
+        ca-certificates=20* \
         python3=3.12.* \
         python3-dev=3.12.* \
         python3-venv=3.12.* \
