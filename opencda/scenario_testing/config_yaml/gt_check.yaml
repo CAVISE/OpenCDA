@@ -98,19 +98,19 @@ scenario:
       color: [40, 10, 231]
 
     - name: car7
-      spawn_position: [54, 3, 1, 0, 0, 0]
+      spawn_position: [55, 3, 1, 0, 0, 0]
       id: 106
       model: "vehicle.ue4.chevrolet.impala"
       color: [50, 10, 231]
 
     - name: car8
-      spawn_position: [59, 3, 1, 0, 0, 0]
+      spawn_position: [61, 3, 1, 0, 0, 0]
       id: 107
       model: "vehicle.mini.cooper"
       color: [60, 10, 231]
 
     - name: car9
-      spawn_position: [64, 3, 1, 0, 0, 0]
+      spawn_position: [65, 3, 1, 0, 0, 0]
       id: 108
       model: "vehicle.diamondback.century"
       color: [70, 10, 231]
@@ -128,7 +128,7 @@ scenario:
       color: [90, 10, 231]
 
     - name: car12
-      spawn_position: [79, 3, 1, 0, 0, 0]
+      spawn_position: [81, 3, 1, 0, 0, 0]
       id: 111
       model: "vehicle.dodgecop.charger"
       color: [100, 10, 231]
@@ -218,9 +218,9 @@ scenario:
       color: [5, 10, 231]
 
     - name: car29
-      spawn_position: [164, 5, 1, 0, 0, 0]
+      spawn_position: [164.25, 5, 1, 0, 0, 0]
       id: 128
-      model: "vehicle.nissan.patrol"
+      model: "vehicle.ue4.audi.tt"
       color: [15, 10, 231]
 
     - name: car30
@@ -230,7 +230,7 @@ scenario:
       color: [25, 10, 231]
 
     - name: car31
-      spawn_position: [175, 5, 1, 0, 0, 0]
+      spawn_position: [176.5, 5, 1, 0, 0, 0]
       id: 130
       model: "vehicle.carlacola.actors"
 
@@ -243,13 +243,13 @@ scenario:
     - name: car34
       spawn_position: [189, 6, 1, 0, 0, 0]
       id: 133
-      model: "vehicle.fuso.mitsubishi"
+      model: "vehicle.mini.cooper"
       color: [65, 10, 231]
 
     - name: car35
       spawn_position: [194, 6, 1, 0, 0, 0]
       id: 134
-      model: "vehicle.fuso.mitsubishi"
+      model: "vehicle.mini.cooper"
       color: [75, 10, 231]
 
     - name: car36
@@ -301,13 +301,13 @@ scenario:
       color: [120, 10, 231]
 
     - name: car42
-      spawn_position: [105, 12, 1, 0, 0, 0]
+      spawn_position: [107.25, 12, 1, 0, 0, 0]
       id: 140
       model: "vehicle.carlacola.actors"
       color: [130, 10, 231]
 
     - name: car43
-      spawn_position: [110, 12, 1, 0, 0, 0]
+      spawn_position: [113, 12, 1, 0, 0, 0]
       id: 141
       model: "vehicle.vespa.zx125"
       color: [140, 10, 231]
@@ -345,7 +345,7 @@ scenario:
     - name: pedestrian7
       spawn_position: [129, 12, 1, 0, 0, 0]
       id: 148
-      model: "walker.pedestrian.0004"
+      model: "walker.pedestrian.0016"
 
     - name: pedestrian8
       spawn_position: [131, 12, 1, 0, 0, 0]
@@ -360,7 +360,7 @@ scenario:
     - name: pedestrian10
       spawn_position: [135, 12, 1, 0, 0, 0]
       id: 151
-      model: "walker.pedestrian.0014"
+      model: "walker.pedestrian.0017"
 
     - name: pedestrian11
       spawn_position: [137, 12, 1, 0, 0, 0]
@@ -370,7 +370,7 @@ scenario:
     - name: pedestrian12
       spawn_position: [139, 12, 1, 0, 0, 0]
       id: 153
-      model: "walker.pedestrian.0010"
+      model: "walker.pedestrian.0018"
 
     - name: pedestrian13
       spawn_position: [141, 12, 1, 0, 0, 0]
@@ -395,7 +395,7 @@ scenario:
     - name: pedestrian17
       spawn_position: [149, 12, 1, 0, 0, 0]
       id: 158
-      model: "walker.pedestrian.0007"
+      model: "walker.pedestrian.0019"
 
     - name: pedestrian18
       spawn_position: [151, 12, 1, 0, 0, 0]
@@ -410,7 +410,7 @@ scenario:
     - name: pedestrian20
       spawn_position: [155, 12, 1, 0, 0, 0]
       id: 161
-      model: "walker.pedestrian.0005"
+      model: "walker.pedestrian.0020"
 
     - name: pedestrian21
       spawn_position: [157, 12, 1, 0, 0, 0]
@@ -420,17 +420,17 @@ scenario:
     - name: pedestrian22
       spawn_position: [159, 12, 1, 0, 0, 0]
       id: 163
-      model: "walker.pedestrian.0013"
+      model: "walker.pedestrian.0021"
 
     - name: pedestrian23
       spawn_position: [161, 12, 1, 0, 0, 0]
       id: 164
-      model: "walker.pedestrian.0044"
+      model: "walker.pedestrian.0022"
 
     - name: pedestrian24
       spawn_position: [163, 12, 1, 0, 0, 0]
       id: 165
-      model: "walker.pedestrian.0008"
+      model: "walker.pedestrian.0023"
 
     - name: pedestrian25
       spawn_position: [165, 12, 1, 0, 0, 0]
@@ -455,12 +455,12 @@ scenario:
     - name: pedestrian29
       spawn_position: [173, 12, 1, 0, 0, 0]
       id: 170
-      model: "walker.pedestrian.0002"
+      model: "walker.pedestrian.0024"
 
     - name: pedestrian30
       spawn_position: [175, 12, 1, 0, 0, 0]
       id: 171
-      model: "walker.pedestrian.0006"
+      model: "walker.pedestrian.0025"
 
     - name: pedestrian31
       spawn_position: [177, 12, 1, 0, 0, 0]
@@ -475,7 +475,7 @@ scenario:
     - name: pedestrian33
       spawn_position: [181, 12, 1, 0, 0, 0]
       id: 174
-      model: "walker.pedestrian.0001"
+      model: "walker.pedestrian.0026"
 
     - name: pedestrian34
       spawn_position: [183, 12, 1, 0, 0, 0]
@@ -550,22 +550,22 @@ scenario:
     - name: pedestrian48
       spawn_position: [211, 12, 1, 0, 0, 0]
       id: 189
-      model: "walker.pedestrian.0012"
+      model: "walker.pedestrian.0027"
 
     - name: pedestrian49
       spawn_position: [213, 12, 1, 0, 0, 0]
       id: 190
-      model: "walker.pedestrian.0011"
+      model: "walker.pedestrian.0028"
 
     - name: pedestrian50
       spawn_position: [215, 12, 1, 0, 0, 0]
       id: 191
-      model: "walker.pedestrian.0003"
+      model: "walker.pedestrian.0029"
 
     - name: pedestrian51
       spawn_position: [217, 12, 1, 0, 0, 0]
       id: 192
-      model: "walker.pedestrian.0009"
+      model: "walker.pedestrian.0030"
 
     - name: pedestrian52
       spawn_position: [219, 12, 1, 0, 0, 0]
