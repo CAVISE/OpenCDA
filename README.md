@@ -52,8 +52,8 @@ For full installation and launch instructions, use the CAVISE wiki:
 
 At a high level, the current fork expects:
 
-- CARLA `0.9.16`
-- Python `3.12` or higher
+- CARLA `1.0`
+- Python `3.12` (the Linux x86_64 CARLA wheel is cp312)
 - CUDA and support for GPU inside Docker runtime
 - the adjacent `opencood` repository installed as a Python package when cooperative perception is used
 
@@ -387,3 +387,18 @@ while it finishes cleanup. Do not start another task until it exits.
 docker exec -it opencda bash
 python -m api
 ```
+
+## CARLA 1.0 image builds
+
+From the CAVISE root, build the core client with `./run.sh build opencda-minimal`
+or the PointPillar client with `./run.sh build opencda-cuda`. These builds download
+only the pinned Python wheel; they do not build or download the CARLA server.
+OpenCOOD must include the companion removal of its CARLA 0.9.16 requirement.
+
+The wheel URL and SHA-256 in `requirements.txt` identify the unmodified Linux
+cp312 wheel from the official CARLA 1.0 release. A local Python environment can
+install it with `python -m pip install -r requirements.txt`.
+
+The default server image includes `Town10HD_Opt`. Town06 scenarios use
+`Town06_Opt`, which requires `./run.sh build carla-extended`. Server and client
+may run on separate hosts; configure the CARLA host when launching OpenCDA.

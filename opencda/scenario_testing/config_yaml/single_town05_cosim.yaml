@@ -2,7 +2,7 @@ description: |-
   Content: This is the scenario testing configuration file town05 cosimulation.
 
 world:
-  town: Town05
+  town: Town05_Opt
 
 # First define the basic parameters of the vehicles
 vehicle_base:
