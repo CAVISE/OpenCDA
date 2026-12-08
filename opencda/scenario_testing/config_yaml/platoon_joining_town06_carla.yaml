@@ -3,7 +3,7 @@ description: |-
            at the Town06 using  CARLA only.
 
 world:
-  town: Town06
+  town: Town06_Opt
 
 # First define the basic parameters of the vehicles
 vehicle_base:
@@ -80,22 +80,22 @@ scenario:
               debug_trajectory: false
               debug: false
         - name: cav2
-          model: vehicle.mitsubishi.fusorosa
+          model: vehicle.fuso.mitsubishi
           color: [255, 255, 255]
           spawn_position: [111.7194, 139.51, 0.3, 0, 0, 0]
         - name: cav3
-          model: vehicle.mitsubishi.fusorosa
+          model: vehicle.fuso.mitsubishi
           color: [255, 0, 255]
           spawn_position: [101.7194, 139.51, 0.3, 0, 0, 0]
         - name: cav4
-          model: vehicle.mitsubishi.fusorosa
+          model: vehicle.fuso.mitsubishi
           color: [0, 0, 255]
           spawn_position: [91.7194, 139.51, 0.3, 0, 0, 0]
 
 
   single_cav_list: # this is for merging vehicle or single cav without v2x
     - name: cav1
-      model: vehicle.mitsubishi.fusorosa
+      model: vehicle.fuso.mitsubishi
       color: [255, 255, 255]
       spawn_position: [47.7194, 143.51, 0.3, 0, 0, 0]
       destination: [606.87, 145.39, 0]

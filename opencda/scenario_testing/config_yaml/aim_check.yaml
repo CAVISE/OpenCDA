@@ -2,13 +2,13 @@ description: |-
   This is the scenario testing aim models with 4 cars and 1 rsu in town04
 
 world:
-  town: Town04
+  town: Town04_Opt
   weather:
     sun_altitude_angle: -90
 
 blueprint:
   use_multi_class_bp: true
-  bp_meta_path: "opencda/assets/blueprint_meta/bbx_stats_0915.json" # Define the path for loading the blueprint metadata for defining the class of each blueprint
+  bp_meta_path: "opencda/assets/blueprint_meta/bbx_stats_1_0.json" # Define the path for loading the blueprint metadata for defining the class of each blueprint
   # Define blueprint type sample probabilities
   bp_class_sample_prob:
     car: 0.5
