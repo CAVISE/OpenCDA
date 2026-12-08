@@ -18,6 +18,7 @@ from opencda.core.attack.adversary_framework.utils import RestoreCallback, insta
 
 logger = logging.getLogger("cavise.opencda.opencda.core.attack.adversary_framework.stages.spoofer")
 
+
 @dataclass(frozen=True, slots=True)
 class RewriteRule:
     """Single message rewrite rule configured through stage params."""
