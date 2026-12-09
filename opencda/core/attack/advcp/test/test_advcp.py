@@ -910,8 +910,24 @@ class TestAdvCoperceptionModelManager:
         np.testing.assert_array_equal(attack_boxes_by_attacker["cav-2"][0], spoof_box_2)
         np.testing.assert_array_equal(attack_boxes_by_attacker["cav-3"][0], spoof_box_3)
 
+    def test_late_advcp_generates_ground_truth_from_ego_only(self):
+        batch_data = {"ego": MagicMock(), "cav-2": MagicMock()}
+        dataset = MagicMock()
+        target = np.array([5, 0, 0, 4.5, 2, 1.6, 0], dtype=np.float32)
+        dataset.post_processor.params = {"order": "lwh", "target_args": {"score_threshold": 0.5}, "nms_thresh": 0.1}
+
+        with (
+            patch.object(AdvCPAttackHelper, "resolve_spoof_boxes_by_attacker", return_value=(["cav-2"], {"cav-2": [target]})),
+            patch("opencda.core.attack.advcp.late_fusion_attack.torch"),
+            patch("opencood.utils.box_utils") as box_utils,
+        ):
+            AdvCoperceptionLateFusionAttack.run(batch_data, MagicMock(), dataset, "cpu", make_advcp_config())
+
+        box_utils.nms_rotated.assert_called_once()
+        dataset.post_processor.generate_gt_bbx.assert_called_once_with({"ego": batch_data["ego"]})
+
     def test_late_advcp_run_falls_back_when_attacker_is_missing_from_batch(self):
-        batch_data = {"ego": {"origin_lidar": ["lidar_data"]}}
+        batch_data = {"ego": {"origin_lidar": ["lidar_data"]}, "cav-3": {}}
         model = MagicMock(return_value={"psm": "psm", "rm": "rm"})
         dataset = MagicMock()
         dataset.post_processor.post_process.return_value = ("pred", "score")
@@ -935,6 +951,7 @@ class TestAdvCoperceptionModelManager:
             )
 
         dataset.post_processor.post_process.assert_called_once()
+        dataset.post_processor.generate_gt_bbx.assert_called_once_with({"ego": batch_data["ego"]})
         assert result[:3] == ("pred", "score", "gt")
         assert_advcp_context(result[3], attacker_ids=[], mode="spoofing")
 
@@ -974,6 +991,71 @@ class TestAdvCoperceptionModelManager:
 
         assert loaded_config["car_mesh_path"] == str(tmp_path / "car_mesh_0200.ply")
         assert loaded_config["car_mesh_divide_path"] == str(tmp_path / "spoof" / "car_mesh_divide.pkl")
+
+
+class TestLateFusionRemoval:
+    @pytest.fixture
+    def dataset(self):
+        dataset = MagicMock()
+        dataset.post_processor.params = {"order": "lwh"}
+        # CI mocks torch. Use NumPy for the tensor operations on these LWH boxes.
+        with (
+            patch("opencda.core.attack.advcp.late_fusion_attack.torch", wraps=np) as torch,
+            patch.object(AdvCPAttackHelper, "model_boxes_to_lwh", side_effect=lambda boxes, dataset: boxes),
+        ):
+            torch.ones = lambda shape, **kwargs: np.ones(shape, dtype=bool)
+            torch.clamp_min = np.maximum
+            torch.float32 = np.float32
+            yield dataset
+
+    def test_kilometer_region_removes_car_by_center(self, dataset):
+        region = np.array([[0, 0, 0, 1000, 1000, 2, 0]], dtype=np.float32)
+        boxes = np.array([[400, 300, 0, 4, 2, 1.6, 0], [501, 0, 0, 4, 2, 1.6, 0]], dtype=np.float32)
+
+        keep = AdvCoperceptionLateFusionAttack._compute_removal_keep_mask(boxes, region, dataset)
+
+        assert keep.tolist() == [False, True]
+
+    def test_center_in_either_region_is_removed(self, dataset):
+        regions = np.array([[-10, 0, 0, 4, 2, 2, 0], [10, 0, 0, 4, 2, 2, 0]], dtype=np.float32)
+        boxes = np.array(
+            [
+                [-10, 0, 0, 4, 2, 1.6, 0],
+                [0, 0, 0, 4, 2, 1.6, 0],
+                [10, 0, 0, 4, 2, 1.6, 0],
+            ],
+            dtype=np.float32,
+        )
+
+        keep = AdvCoperceptionLateFusionAttack._compute_removal_keep_mask(boxes, regions, dataset)
+
+        assert keep.tolist() == [False, True, False]
+
+    def test_removal_ignores_center_height(self, dataset):
+        region = np.array([[0, 0, 0, 8, 2, 2, 0]], dtype=np.float32)
+        boxes = np.array([[1, 0, 0, 4, 2, 1.6, 0], [1, 0, 5, 4, 2, 1.6, 0]], dtype=np.float32)
+
+        keep = AdvCoperceptionLateFusionAttack._compute_removal_keep_mask(boxes, region, dataset)
+
+        assert keep.tolist() == [False, False]
+
+    def test_rotated_region_removes_centers_on_both_edges(self, dataset):
+        region = np.array([[10, 20, 0, 8, 2, 2, np.pi / 4]], dtype=np.float32)
+        # At 45 degrees the length and width axes point along (1, 1) and (-1, 1).
+        d = np.sqrt(0.5)
+        boxes = np.array(
+            [
+                [10 + 4 * d, 20 + 4 * d, 0, 4, 2, 1.6, 0],
+                [10 + 4.01 * d, 20 + 4.01 * d, 0, 4, 2, 1.6, 0],
+                [10 - d, 20 + d, 0, 4, 2, 1.6, 0],
+                [10 - 1.01 * d, 20 + 1.01 * d, 0, 4, 2, 1.6, 0],
+            ],
+            dtype=np.float32,
+        )
+
+        keep = AdvCoperceptionLateFusionAttack._compute_removal_keep_mask(boxes, region, dataset)
+
+        assert keep.tolist() == [False, True, False, True]
 
 
 class TestAdvCoperceptionVisualizer:
