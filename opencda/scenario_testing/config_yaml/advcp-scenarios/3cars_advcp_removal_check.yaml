@@ -2,11 +2,11 @@ description: |-
   Content: This is the scenario testing configuration file for single vehicle full-stack system in town06 with co-simulation
 
 world:
-  town: Town06
+  town: Town06_Opt
 
 blueprint:
   use_multi_class_bp: true
-  bp_meta_path: "opencda/assets/blueprint_meta/bbx_stats_0915.json" # Define the path for loading the blueprint metadata for defining the class of each blueprint
+  bp_meta_path: "opencda/assets/blueprint_meta/bbx_stats_1_0.json" # Define the path for loading the blueprint metadata for defining the class of each blueprint
   # Define blueprint type sample probabilities
   bp_class_sample_prob:
     car: 0.5
@@ -116,12 +116,12 @@ scenario:
     - name: custom-cav10
       spawn_position: [28, 149.792206, 0.3, 0, 0, 0]
       id: 101
-      model: "vehicle.carlamotors.firetruck"
+      model: "vehicle.firetruck.actors"
 
     - name: custom-cav20
       spawn_position: [35, 149.792206, 0.3, 0, 0, 0]
       id: 102
-      model: "vehicle.audi.a2"
+      model: "vehicle.kia.niro"
 
 coperception:
   visualization:

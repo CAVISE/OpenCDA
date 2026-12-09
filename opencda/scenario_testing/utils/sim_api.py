@@ -37,7 +37,6 @@ from opencda.scenario_testing.utils.customized_map_api import load_customized_wo
 logger = logging.getLogger("cavise.opencda.opencda.scenario_testing.utils.sim_api")
 
 ConfigDict: TypeAlias = dict[str, Any]
-BlueprintMeta: TypeAlias = Mapping[str, Mapping[str, Any]]
 MapHelper: TypeAlias = Callable[..., carla.Transform]
 DEFAULT_AGENT_SPAWN_BATCH_SIZE = 256
 
@@ -66,72 +65,6 @@ class AgentSpawnSpec:
 
 def _chunked[T](items: Sequence[T], chunk_size: int) -> list[Sequence[T]]:
     return [items[start : start + chunk_size] for start in range(0, len(items), chunk_size)]
-
-
-def car_blueprint_filter(blueprint_library: Any) -> list[Any]:
-    """
-    Exclude the uncommon vehicles from the default CARLA blueprint library
-    (i.e., isetta, carlacola, cybertruck, t2).
-
-    Parameters
-    ----------
-    blueprint_library : carla.blueprint_library
-        The blueprint library that contains all models.
-
-    Returns
-    -------
-    blueprints : list
-        The list of suitable blueprints for vehicles.
-    """
-
-    blueprints = [
-        blueprint_library.find("vehicle.audi.a2"),
-        blueprint_library.find("vehicle.audi.tt"),
-        blueprint_library.find("vehicle.ford.ambulance"),
-        blueprint_library.find("vehicle.ford.crown"),
-        blueprint_library.find("vehicle.mini.cooper_s_2021"),
-        blueprint_library.find("vehicle.nissan.micra"),
-        blueprint_library.find("vehicle.nissan.patrol"),
-        blueprint_library.find("vehicle.nissan.patrol_2021"),
-        blueprint_library.find("vehicle.tesla.cybertruck"),
-        blueprint_library.find("vehicle.volkswagen.t2"),
-        blueprint_library.find("vehicle.volkswagen.t2_2021"),
-        blueprint_library.find("vehicle.micro.microlino"),
-        blueprint_library.find("vehicle.dodge.charger_police"),
-        blueprint_library.find("vehicle.dodge.charger_police_2020"),
-        blueprint_library.find("vehicle.dodge.charger_2020"),
-        blueprint_library.find("vehicle.lincoln.mkz_2020"),
-        blueprint_library.find("vehicle.seat.leon"),
-        blueprint_library.find("vehicle.nissan.patrol"),
-        blueprint_library.find("vehicle.nissan.micra"),
-    ]
-
-    return blueprints
-
-
-def multi_class_vehicle_blueprint_filter(label: str, blueprint_library: Any, bp_meta: BlueprintMeta) -> list[Any]:
-    """
-    Get a list of blueprints that have the class equals the specified label.
-
-    Parameters
-    ----------
-    label : str
-        Specified blueprint.
-
-    blueprint_library : carla.blueprint_library
-        The blueprint library that contains all models.
-
-    bp_meta : dict
-        Dictionary of {blueprint name: blueprint class}.
-
-    Returns
-    -------
-    blueprints : list
-        List of blueprints that have the class equals the specified label.
-
-    """
-    blueprints = [blueprint_library.find(k) for k, v in bp_meta.items() if v["class"] == label]
-    return blueprints
 
 
 class ScenarioManager:
@@ -185,6 +118,7 @@ class ScenarioManager:
         self.scenario_params = scenario_params
         self.bp_meta: dict[str, dict[str, Any]] = {}
         self.bp_class_sample_prob: dict[str, float] = {}
+        self._traffic_blueprint_pools: dict[str, list[Any]] | None = None
 
         simulation_config = cast(ConfigDict, scenario_params["world"])
 
@@ -539,9 +473,8 @@ class ScenarioManager:
         blueprint_library: Any | None = None,
     ) -> carla.ActorBlueprint:
         """Resolve and configure a CARLA blueprint without spawning an actor."""
-        model = config.get("model", fallback_model)
         library = blueprint_library if blueprint_library is not None else self.world.get_blueprint_library()
-        actor_blueprint = library.find(model)
+        actor_blueprint = library.find(config.get("model", fallback_model))
 
         color = config.get("color")
         if color is not None:
@@ -568,7 +501,7 @@ class ScenarioManager:
         application: list[str],
         map_helper: MapHelper | None = None,
         data_dump: bool = False,
-        fallback_model: str = "vehicle.lincoln.mkz_2017",
+        fallback_model: str = "vehicle.lincoln.mkz",
     ) -> tuple[list[Any], dict[int, Any]] | None:
         if self.scenario_params.get("scenario") is None or self.scenario_params["scenario"].get("custom_actor_list", None) is None:
             logger.info("No custom actor was created")
@@ -596,7 +529,7 @@ class ScenarioManager:
         application: list[str],
         map_helper: MapHelper | None = None,
         perception_requirements: PerceptionRequirements | None = None,
-        fallback_model: str = "vehicle.lincoln.mkz_2017",
+        fallback_model: str = "vehicle.lincoln.mkz",
     ) -> tuple[list[AgentManager], dict[int, Any]]:
         """
         Create a list of single CAVs.
@@ -794,7 +727,7 @@ class ScenarioManager:
         self,
         map_helper: MapHelper | None = None,
         perception_requirements: PerceptionRequirements | None = None,
-        fallback_model: str = "vehicle.lincoln.mkz_2017",
+        fallback_model: str = "vehicle.lincoln.mkz",
     ) -> tuple[list[PlatooningManager], dict[int, Any]]:
         """
         Create a list of platoons.
@@ -962,6 +895,20 @@ class ScenarioManager:
 
         return rsu_list, rsu_carla_ids
 
+    def _get_traffic_blueprint_pools(self) -> dict[str, list[Any]]:
+        if self._traffic_blueprint_pools is None:
+            installed = self.world.get_blueprint_library().filter("vehicle.*")
+            pools = {}
+            for label, probability in self.bp_class_sample_prob.items():
+                if probability <= 0:
+                    continue
+                candidates = [blueprint for blueprint in installed if self.bp_meta.get(blueprint.id, {}).get("class") == label]
+                if not candidates:
+                    raise ValueError(f"No installed CARLA vehicles for traffic class '{label}'.")
+                pools[label] = candidates
+            self._traffic_blueprint_pools = pools
+        return self._traffic_blueprint_pools
+
     def spawn_vehicles_by_list(self, tm: carla.TrafficManager, traffic_config: ConfigDict, bg_list: list[carla.Actor]) -> list[carla.Actor]:
         """
         Spawn the traffic vehicles by the given list.
@@ -984,16 +931,18 @@ class ScenarioManager:
         """
 
         blueprint_library = self.world.get_blueprint_library()
-        if not self.use_multi_class_bp:
-            ego_vehicle_random_list = car_blueprint_filter(blueprint_library)
-        else:
-            label_list = list(self.bp_class_sample_prob.keys())
-            prob = [self.bp_class_sample_prob[itm] for itm in label_list]
+        if traffic_config["random"]:
+            if not self.use_multi_class_bp:
+                ego_vehicle_random_list = blueprint_library.filter("vehicle.*")
+            else:
+                class_pools = self._get_traffic_blueprint_pools()
+                label_list = list(class_pools)
+                prob = [self.bp_class_sample_prob[label] for label in label_list]
 
-        # if not random select, we always choose lincoln.mkz with green color
         color = "0, 255, 0"
-        default_model = "vehicle.lincoln.mkz_2020"
-        ego_vehicle_bp = blueprint_library.find(default_model)
+        default_model = "vehicle.lincoln.mkz"
+        if not traffic_config["random"]:
+            ego_vehicle_bp = self.prepare_actor_blueprint({}, default_model, blueprint_library)
 
         for i, vehicle_config in enumerate(traffic_config["vehicle_list"]):
             vehicle_config = cast(ConfigDict, vehicle_config)
@@ -1011,8 +960,7 @@ class ScenarioManager:
                 # sample a bp from various classes
                 if self.use_multi_class_bp:
                     label = np.random.choice(label_list, p=prob)
-                    # Given the label (class), find all associated blueprints in CARLA
-                    ego_vehicle_random_list = multi_class_vehicle_blueprint_filter(label, blueprint_library, self.bp_meta)
+                    ego_vehicle_random_list = class_pools[label]
                 ego_vehicle_bp = random.choice(ego_vehicle_random_list)
 
                 if ego_vehicle_bp.has_attribute("color"):
@@ -1051,16 +999,18 @@ class ScenarioManager:
             Update traffic list.
         """
         blueprint_library = self.world.get_blueprint_library()
-        if not self.use_multi_class_bp:
-            ego_vehicle_random_list = car_blueprint_filter(blueprint_library)
-        else:
-            label_list = list(self.bp_class_sample_prob.keys())
-            prob = [self.bp_class_sample_prob[itm] for itm in label_list]
+        if traffic_config["random"]:
+            if not self.use_multi_class_bp:
+                ego_vehicle_random_list = blueprint_library.filter("vehicle.*")
+            else:
+                class_pools = self._get_traffic_blueprint_pools()
+                label_list = list(class_pools)
+                prob = [self.bp_class_sample_prob[label] for label in label_list]
 
-        # if not random select, we always choose lincoln.mkz with green color
         color = "0, 255, 0"
-        default_model = "vehicle.lincoln.mkz_2020"
-        ego_vehicle_bp = blueprint_library.find(default_model)
+        default_model = "vehicle.lincoln.mkz"
+        if not traffic_config["random"]:
+            ego_vehicle_bp = self.prepare_actor_blueprint({}, default_model, blueprint_library)
 
         spawn_ranges = traffic_config["range"]
         spawn_set: set[tuple[float, float, float, float, float, float]] = set()
@@ -1116,11 +1066,7 @@ class ScenarioManager:
                 # sample a bp from various classes
                 if self.use_multi_class_bp:
                     label = np.random.choice(label_list, p=prob)
-                    # Given the label (class), find all associated blueprints in CARLA
-                    ego_vehicle_random_list = multi_class_vehicle_blueprint_filter(label, blueprint_library, self.bp_meta)
-                    if not ego_vehicle_random_list:
-                        logger.warning(f"No blueprints found for label: {label}, using default blueprint")
-                        ego_vehicle_random_list = blueprint_library.filter("vehicle.*")
+                    ego_vehicle_random_list = class_pools[label]
                 ego_vehicle_bp = random.choice(ego_vehicle_random_list)
                 if ego_vehicle_bp.has_attribute("color"):
                     color = random.choice(ego_vehicle_bp.get_attribute("color").recommended_values)
