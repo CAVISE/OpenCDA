@@ -364,8 +364,8 @@ class AdvCoperceptionLateFusionAttack:
             half_length = target_lwh[3] / 2
             half_width = target_lwh[4] / 2
 
-            scale = max(1.0, abs(float(target_lwh[0])), abs(float(target_lwh[1])), float(half_length), float(half_width))
-            tolerance = 2 * 2**-23 * scale
+            scale = torch.stack((abs(target_lwh[0]), abs(target_lwh[1]), half_length, half_width)).max()
+            tolerance = 2 * torch.finfo(torch.float32).eps * torch.clamp_min(scale, 1.0)
 
             inside = (abs(local_x) <= half_length + tolerance) & (abs(local_y) <= half_width + tolerance)
             keep_mask = keep_mask & ~inside
