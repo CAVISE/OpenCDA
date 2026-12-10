@@ -1,7 +1,7 @@
 # CUDA-specific wheels for PyTorch
 --extra-index-url https://download.pytorch.org/whl/cu130
 -r requirements-cuda.txt
-carla @ https://github.com/CAVISE/CAVISE/releases/download/carla-1.0-python-api/carla-1.0-cp312-cp312-linux_x86_64.whl#sha256=d5c2058c7c08c7c2cac7396a9125db8a4557e5751b5bdf6d29ce03c4bf11e651
+carla @ https://github.com/CAVISE/carla/releases/download/carla-1.0-python-api/carla-1.0-cp312-cp312-linux_x86_64.whl#sha256=d5c2058c7c08c7c2cac7396a9125db8a4557e5751b5bdf6d29ce03c4bf11e651
 
 # Packaging, Build & Runtime Utilities
 coloredlogs==15.0.1
