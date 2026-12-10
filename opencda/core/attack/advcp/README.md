@@ -95,9 +95,8 @@ target-box machinery. The differences live inside each fusion module:
   Removal minimises the negative log-likelihood of low confidence on
   the target location (suppresses any existing detection there).
 - Late spoofing appends fake detections directly to the attacker's
-  per-CAV output. Removal filters out any of the attacker's
-  detections that overlap with the target box by IoU above a
-  threshold.
+  per-CAV output. Removal filters out detections whose BEV centers
+  lie inside the configured removal regions.
 
 ## Glossary
 
