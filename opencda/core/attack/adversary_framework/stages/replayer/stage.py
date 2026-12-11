@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import partial
 import logging
 from typing import Any
 
 from opencda.core.application.behavior.behavior_service_protocol import BehaviorService
 from opencda.core.application.behavior.capability import Capability
+from opencda.core.application.behavior.transport_message import TransportMessage
+from opencda.core.attack.adversary_framework.message_filter import MessageFilter
 from opencda.core.attack.adversary_framework.models import AttackStageResult, Status
 from opencda.core.attack.adversary_framework.stage_registry import AttackStageRegistry
 from opencda.core.attack.adversary_framework.utils import RestoreCallback, install_output_interceptor, log_stage_object_transition, safe_clone
@@ -33,9 +35,10 @@ class ReplayerStage:
     default_capabilities = (Capability.RESPONSE_SUBMIT,)
     description = "Replays the previous output observed on the configured capability handlers."  # noqa: DC01
 
-    def __init__(self, capabilities: Sequence[Capability]) -> None:
+    def __init__(self, capabilities: Sequence[Capability], params: Mapping[str, Any] | None = None) -> None:
         self.capabilities = tuple(capabilities)
         self._restore_callbacks: list[RestoreCallback] = []
+        self._message_filter = MessageFilter.from_params(params)
         self._previous_outputs_by_binding: dict[tuple[int, Capability], Any] = {}
 
     def execute(self, services: Sequence[BehaviorService[Any, Any]]) -> AttackStageResult:
@@ -78,13 +81,12 @@ class ReplayerStage:
         output: Any,
     ) -> Any:
         binding_key = (id(service), capability)
-        previous_output = self._previous_outputs_by_binding.get(binding_key)
-        self._previous_outputs_by_binding[binding_key] = safe_clone(output)
-
-        if previous_output is None:
-            replayed_output = output
+        if self._message_filter is None:
+            previous_output = self._previous_outputs_by_binding.get(binding_key)
+            self._previous_outputs_by_binding[binding_key] = safe_clone(output)
+            replayed_output = output if previous_output is None else safe_clone(previous_output)
         else:
-            replayed_output = safe_clone(previous_output)
+            replayed_output = self._replay_filtered_output(binding_key, output, self._message_filter)
 
         log_stage_object_transition(
             logger,
@@ -96,3 +98,19 @@ class ReplayerStage:
             after=replayed_output,
         )
         return replayed_output
+
+    def _replay_filtered_output(self, binding_key: tuple[int, Capability], output: Any, message_filter: MessageFilter) -> Any:
+        previous_messages = iter(self._previous_outputs_by_binding.get(binding_key, ()))
+        current_messages: list[TransportMessage[Any]] = []
+
+        def replay_message(message: TransportMessage[Any]) -> TransportMessage[Any]:
+            current_messages.append(safe_clone(message))
+            previous_message = next(previous_messages, None)
+            return message if previous_message is None else safe_clone(previous_message)
+
+        # Replace matching slots in traversal order. Keep the most recent batch
+        # containing a match, including when unrelated traffic arrives in between.
+        result = message_filter.transform_output(output, replay_message)
+        if current_messages:
+            self._previous_outputs_by_binding[binding_key] = tuple(current_messages)
+        return result
