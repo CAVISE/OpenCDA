@@ -38,7 +38,7 @@ class Runner:
             "api_version": "v1",
             "version": "0.1.0",
             "capabilities": [],
-            "ready": binding is not None and (task is None or task["state"] != "UNKNOWN"),
+            "ready": binding is not None and bool(binding["confirmed"]) and (task is None or task["state"] != "UNKNOWN"),
             "occupancy": "idle" if task is None else "unknown" if task["state"] == "UNKNOWN" else "busy",
             "current_task": {"id": task["id"], "state": task["state"]} if task else None,
         }
@@ -61,10 +61,12 @@ class Runner:
                         headers={"Authorization": "Bearer " + binding["token"]},
                         json={"runner_id": self.store.runner_id, "api_url": binding["api_url"]},
                     )
-                    if response.status_code == 200:
-                        return
                     if response.status_code < 500 and response.status_code not in (408, 429):
-                        logger.error("Enrollment rejected (HTTP %s); check registration configuration and restart API", response.status_code)
+                        confirmed = confirms_registration(response, binding["registration_id"], self.store.runner_id)
+                        async with self.lock:
+                            self.store.set_confirmation(binding, confirmed)
+                        if not confirmed:
+                            logger.error("Enrollment not confirmed (HTTP %s). Check registration configuration and restart API", response.status_code)
                         return
                 except httpx.HTTPError:
                     # Transport failures retry the same persisted enrollment after backoff.
@@ -72,6 +74,22 @@ class Runner:
                 logger.warning("Manager enrollment unavailable; retrying")
                 await asyncio.sleep(random.uniform(delay / 2, delay))
                 delay = min(delay * 2, 30)
+
+
+def confirms_registration(response: httpx.Response, registration_id: str, runner_id: str) -> bool:
+    """Require Manager to acknowledge this installation and its active registration."""
+    if response.status_code != 200:
+        return False
+    try:
+        record = response.json()
+    except ValueError:
+        return False
+    return (
+        isinstance(record, dict)
+        and record.get("id") == registration_id
+        and record.get("runner_id") == runner_id
+        and record.get("registration_state") == "active"
+    )
 
 
 def configured_runner() -> Runner:

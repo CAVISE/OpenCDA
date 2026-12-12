@@ -80,7 +80,15 @@ def test_manager_enrollment_restart_and_revocation(tmp_path):
                 record = response.json()
                 return record if record.get("registration_state") == "active" else None
 
+            bearer = {"Authorization": "Bearer " + token}
+
+            def ready():
+                response = client.get(runner_url + "/v1/status", headers=bearer)
+                return response.status_code == 200 and response.json()["ready"]
+
             first = wait_for(registered)
+            assert first["observation"]["ready"] is False
+            wait_for(ready)
             time.sleep(0.3)
             assert registered()["last_seen_at"] == first["last_seen_at"]
             runner.terminate()
@@ -91,13 +99,11 @@ def test_manager_enrollment_restart_and_revocation(tmp_path):
             runner = launch(command, environment)
             second = wait_for(registered)
             assert second["runner_id"] == first["runner_id"]
-            bearer = {"Authorization": "Bearer " + token}
-            wait_for(lambda: client.get(runner_url + "/v1/status", headers=bearer).status_code == 200)
+            wait_for(ready)
             assert second["last_seen_at"] == first["last_seen_at"]
             response = client.delete(path, headers=admin)
             assert response.status_code in (202, 204)
             wait_for(lambda: client.get(path, headers=admin).status_code == 404)
-            bearer = {"Authorization": "Bearer " + token}
             assert client.get(runner_url + "/v1/status", headers=bearer).status_code == 401
             response = client.delete(runner_url + "/v1/registration", headers=bearer)
             assert response.status_code == 204

@@ -159,7 +159,7 @@ async def _start_scenario(scenario: str, task_id: str) -> dict[str, str | int]:
     return {"task_id": task_id, "message": "Scenario preparation accepted", "pid": child.pid}
 
 
-@router.post("/run", status_code=202)
+@router.post("/run", status_code=202, responses={409: {"description": "Enrollment is unconfirmed or a scenario is running or unresolved."}})
 async def run(request: Request, scenario: str | None = None, config: UploadFile | None = None) -> dict[str, str | int]:
     """Reject duplicate or uncertain execution, preserving named and uploaded scenarios."""
     if (scenario is None) == (config is None):
@@ -169,6 +169,9 @@ async def run(request: Request, scenario: str | None = None, config: UploadFile 
     current = runtime()
     async with current.lock:
         require_binding(current, credential(request.headers.get("Authorization", "")))
+        binding = current.store.binding()
+        if binding is None or not binding["confirmed"]:
+            raise HTTPException(409, "Manager has not confirmed this registration")
         if current.store.active_task() is not None:
             raise HTTPException(409, "A scenario is running or unresolved")
         if config is not None:

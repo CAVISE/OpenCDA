@@ -104,6 +104,8 @@ paths:
                   - type: string
                   - type: integer
                 title: Response Run V1 Run Post
+        '409':
+          description: Enrollment is unconfirmed or a scenario is running or unresolved.
         '422':
           description: Validation Error
           content:

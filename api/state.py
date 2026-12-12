@@ -37,7 +37,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS binding (
                 singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
                 registration_id TEXT NOT NULL, token TEXT NOT NULL,
-                manager_url TEXT NOT NULL, api_url TEXT NOT NULL
+                manager_url TEXT NOT NULL, api_url TEXT NOT NULL,
+                confirmed INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS tombstones (digest BLOB PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS tasks (
@@ -52,6 +53,9 @@ class Store:
             CREATE UNIQUE INDEX IF NOT EXISTS one_active_task ON tasks(active) WHERE active = 1;
         """)
         with self.db:
+            # Existing bindings have no proof of confirmation until Manager replies.
+            if not any(column["name"] == "confirmed" for column in self.db.execute("PRAGMA table_info(binding)")):
+                self.db.execute("ALTER TABLE binding ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 0")
             if self.db.execute("SELECT id FROM installation").fetchone() is None:
                 self.db.execute("INSERT INTO installation VALUES (?)", (str(uuid4()),))
         self.runner_id = self.db.execute("SELECT id FROM installation").fetchone()[0]
@@ -65,12 +69,23 @@ class Store:
         with self.db:
             current = self.binding()
             desired = (registration_id, token, manager_url, api_url)
-            if current is not None and tuple(current)[1:] != desired:
+            if current is not None and (current["registration_id"], current["token"], current["manager_url"], current["api_url"]) != desired:
                 raise ValueError("Unbind the existing registration before changing configuration")
             digest = hashlib.sha256(token.encode()).digest()
             if self.db.execute("SELECT 1 FROM tombstones WHERE digest = ?", (digest,)).fetchone():
                 raise ValueError("A retired credential cannot be reused")
-            self.db.execute("INSERT OR IGNORE INTO binding VALUES (1, ?, ?, ?, ?)", desired)
+            self.db.execute(
+                "INSERT OR IGNORE INTO binding(singleton, registration_id, token, manager_url, api_url) VALUES (1, ?, ?, ?, ?)",
+                desired,
+            )
+
+    def set_confirmation(self, binding: sqlite3.Row, confirmed: bool) -> None:
+        """Ignore an enrollment response if the original binding has been retired."""
+        with self.db:
+            self.db.execute(
+                "UPDATE binding SET confirmed = ? WHERE registration_id = ? AND token = ?",
+                (confirmed, binding["registration_id"], binding["token"]),
+            )
 
     def authorized(self, token: str, tombstone: bool = False) -> bool:
         """Compare fixed-size hashes; retired tokens authorize only unbinding retries."""

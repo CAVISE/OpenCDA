@@ -24,10 +24,15 @@ these variables in the OpenCDA container before `python -m api`:
 Do not install the Manager administrative token on Runner. State directory mode is
 0700; SQLite mode is 0600. Mount the same directory across container replacement.
 Do not clone an installation's state to a different node. Enrollment is persisted
-before the asynchronous confirmation request. The API serves reverse authenticated
-status while enrollment retries transient errors with bounded backoff. Rejected
-credentials/configuration require correction and API restart; they do not stop a
-scenario. Redirects are not followed.
+before the asynchronous confirmation request. Manager can read authenticated
+status during enrollment. Until Manager confirms the active registration and
+installation ID, status reports `ready: false` and both forms of `POST /v1/run`
+return 409. Confirmation survives restarts and transient errors. Runner retries
+transient failures with bounded backoff and never follows redirects.
+
+A rejected enrollment or invalid acknowledgement disables new runs until the
+configuration is corrected and the API restarted. Existing tasks continue to run
+and their status and cancellation endpoints remain available.
 
 With no registration variables, startup reads the existing binding from SQLite.
 With a registration UUID configured, URLs must be supplied; its stored token can

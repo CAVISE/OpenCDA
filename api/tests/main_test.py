@@ -5,22 +5,28 @@ import os
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from api import main
-from api.runner import Runner
+from api.runner import Runner, configured_runner
 from api.state import Store, process_identity
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    """Serve a configured binding while replacing only outbound enrollment."""
+def client(tmp_path, monkeypatch, request):
+    """Restart from a confirmed binding unless the test needs a pending registration."""
     monkeypatch.setenv("CAVISE_RUNNER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("CAVISE_REGISTRATION_ID", str(uuid4()))
     monkeypatch.setenv("CAVISE_REGISTRATION_TOKEN", "test-secret")
+    monkeypatch.delenv("CAVISE_REGISTRATION_TOKEN_FILE", raising=False)
     monkeypatch.setenv("CAVISE_MANAGER_URL", "http://manager")
     monkeypatch.setenv("CAVISE_RUNNER_API_URL", "http://runner")
+    if getattr(request, "param", "confirmed") == "confirmed":
+        store = configured_runner().store
+        store.set_confirmation(store.binding(), True)
+        store.close()
     monkeypatch.setattr(Runner, "enroll", AsyncMock())
     with TestClient(main.app, headers={"Authorization": "Bearer test-secret"}) as client:
         yield client
@@ -29,6 +35,7 @@ def client(tmp_path, monkeypatch):
 def test_snapshot_and_authentication(client):
     """The snapshot matches Manager fields; credentials never authorize public reads implicitly."""
     snapshot = client.get("/v1/status").json()
+    assert snapshot["ready"] is True
     assert snapshot["occupancy"] == "idle" and snapshot["current_task"] is None
     assert snapshot["registration_id"] != snapshot["runner_id"] != snapshot["instance_id"]
     assert client.get("/v1/status").json() == snapshot
@@ -44,6 +51,22 @@ def test_snapshot_and_authentication(client):
         assert response.status_code == 401
         assert set(response.json()) == {"code", "message"}
     assert client.get("/healthz", headers={"Authorization": ""}).json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("client", ["pending"], indirect=True)
+def test_unconfirmed_binding_only_allows_verification_and_recovery(client, tmp_path, monkeypatch):
+    """Manager can verify the node before confirming it, but neither launch path can reserve work."""
+    spawn = AsyncMock()
+    monkeypatch.setattr(main.asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(main, "TASKS_DIR", tmp_path / "uploads")
+    snapshot = client.get("/v1/status").json()
+    assert snapshot["ready"] is False
+    assert snapshot["registration_id"] == os.environ["CAVISE_REGISTRATION_ID"]
+    assert client.post("/v1/run?scenario=demo").status_code == 409
+    assert client.post("/v1/run", files={"config": ("demo.yaml", b"a: 1")}).status_code == 409
+    assert client.get("/v1/status").json() == snapshot
+    assert not main.TASKS_DIR.exists()
+    spawn.assert_not_awaited()
 
 
 def test_revocation_and_retired_token(client):
@@ -135,31 +158,99 @@ def test_identity_recovery_and_tombstone(tmp_path):
     store.close()
 
 
-def test_enrollment_retries_same_identity(tmp_path, monkeypatch):
-    """Transient enrollment failure preserves credentials and retries the exact binding."""
-    import httpx
-    from api import runner as module
+def test_stored_binding_without_confirmation_starts_pending(tmp_path):
+    """An existing database keeps its identity and credentials but needs proof of enrollment."""
+    store = Store(tmp_path)
+    runner_id = store.runner_id
+    store.configure(str(uuid4()), "secret", "http://manager", "http://runner")
+    with store.db:
+        store.db.execute("ALTER TABLE binding DROP COLUMN confirmed")
+    store.close()
+
+    restored = Store(tmp_path)
+    assert restored.runner_id == runner_id
+    assert restored.authorized("secret")
+    assert Runner(restored).snapshot()["ready"] is False
+    restored.close()
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_enrollment_retries_same_identity(tmp_path, monkeypatch, confirmed):
+    """Transient enrollment failure preserves prior confirmation and retries the exact binding."""
 
     async def exercise():
         store = Store(tmp_path)
-        store.configure(str(uuid4()), "secret", "http://manager", "http://runner")
+        registration_id = str(uuid4())
+        store.configure(registration_id, "secret", "http://manager", "http://runner")
+        if confirmed:
+            store.set_confirmation(store.binding(), True)
         runner = Runner(store)
         requests = []
 
         def respond(request):
             requests.append(request)
-            return httpx.Response(503 if len(requests) == 1 else 200)
+            assert runner.snapshot()["ready"] is confirmed
+            if len(requests) == 1:
+                return httpx.Response(503)
+            return httpx.Response(200, json={"id": registration_id, "runner_id": store.runner_id, "registration_state": "active"})
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-        monkeypatch.setattr(module.httpx, "AsyncClient", lambda **kwargs: client)
-        monkeypatch.setattr(module.asyncio, "sleep", AsyncMock())
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client)
+        monkeypatch.setattr(asyncio, "sleep", AsyncMock())
         await runner.enroll()
         assert len(requests) == 2
         assert requests[0].content == requests[1].content
         assert requests[0].headers["Authorization"] == "Bearer secret"
+        assert runner.snapshot()["ready"] is True
+        assert runner.snapshot()["revision"] == (1 if confirmed else 2)
         store.close()
+        restored = Store(tmp_path)
+        assert Runner(restored).snapshot()["ready"] is True
+        restored.close()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "status,changes",
+    [(401, {}), (409, {}), (200, None), (200, {"id": "other"}), (200, {"runner_id": "other"}), (200, {"registration_state": "pending"})],
+)
+def test_rejected_enrollment_disables_existing_confirmation(tmp_path, monkeypatch, status, changes):
+    """An explicit rejection or an invalid acknowledgement blocks new runs even after restarting."""
+    store = Store(tmp_path)
+    registration_id = str(uuid4())
+    store.configure(registration_id, "secret", "http://manager", "http://runner")
+    store.set_confirmation(store.binding(), True)
+    record = {"id": registration_id, "runner_id": store.runner_id, "registration_state": "active"}
+    response = httpx.Response(status, json=record | changes) if changes is not None else httpx.Response(status, text="invalid JSON")
+    monkeypatch.setattr(httpx.AsyncClient, "post", AsyncMock(return_value=response))
+    runner = Runner(store)
+    assert runner.snapshot()["ready"] is True
+    asyncio.run(runner.enroll())
+    assert runner.snapshot()["ready"] is False
+    store.close()
+    restored = Store(tmp_path)
+    assert Runner(restored).snapshot()["ready"] is False
+    restored.close()
+
+
+def test_late_confirmation_cannot_authorize_replacement(tmp_path, monkeypatch):
+    """Retiring an in-flight binding invalidates its response, including after a replacement is configured."""
+    store = Store(tmp_path)
+    registration_id = str(uuid4())
+    store.configure(registration_id, "old", "http://manager", "http://runner")
+
+    async def replace_before_reply(*args, **kwargs):
+        assert store.revoke("old")
+        store.configure(str(uuid4()), "new", "http://manager", "http://runner")
+        return httpx.Response(200, json={"id": registration_id, "runner_id": store.runner_id, "registration_state": "active"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", replace_before_reply)
+    runner = Runner(store)
+    asyncio.run(runner.enroll())
+    assert not store.authorized("old") and store.authorized("new")
+    assert runner.snapshot()["ready"] is False
+    store.close()
 
 
 def test_independent_recorder_survives_api_owner(tmp_path):
@@ -220,7 +311,6 @@ def test_cancellation_waits_for_component_cleanup(tmp_path, monkeypatch):
 
 def test_status_remains_available_during_stop(tmp_path, monkeypatch):
     """A slow cancellation wait leaves status responsive and returns only after durable completion."""
-    import httpx
 
     async def exercise():
         store = Store(tmp_path)
