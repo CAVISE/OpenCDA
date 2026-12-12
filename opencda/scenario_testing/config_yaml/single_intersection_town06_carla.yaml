@@ -3,7 +3,7 @@ description: |-
            testing in high speed in the customized 2lanefree simple version.
 
 world:
-  town: Town06
+  town: Town06_Opt
 
 # First define the basic parameters of the vehicles
 vehicle_base:

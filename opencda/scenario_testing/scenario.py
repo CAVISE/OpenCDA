@@ -106,7 +106,12 @@ class Scenario:
         self.scenario_manager.tick()
         logger.info("completed initial spawn synchronization tick")
 
-        self.eval_manager = EvaluationManager(self.cav_world, script_name=self.scenario_name, current_time=current_time)
+        self.eval_manager = EvaluationManager(
+            self.cav_world,
+            script_name=self.scenario_name,
+            current_time=current_time,
+            output_dir=getattr(opt, "evaluation_output_dir", None),
+        )
 
         self.spectator = self.scenario_manager.world.get_spectator()
 
@@ -619,6 +624,14 @@ class Scenario:
                 resource.destroy()
             except Exception as exc:
                 logger.exception("Failed to destroy %s.", description)
+                if first_exception is None:
+                    first_exception = exc
+
+        for attack in getattr(self, "attacks", ()):
+            try:
+                attack.mark_stopped()
+            except Exception as exc:
+                logger.exception("Failed to stop attack '%s'.", attack.attack_name)
                 if first_exception is None:
                     first_exception = exc
 

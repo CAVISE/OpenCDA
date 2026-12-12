@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from opencda.core.common.cav_world import CavWorld
+from opencda.metrics_tools.metrics.coperception.ap_at_iou import APAtIoUMetric
 from opencda.metrics_tools.plot_builder import MetricPlotBuilder
 from opencda.metrics_tools.report_models import EntityReport, ModuleReport
 from opencda.metrics_tools.report_builder import UniversalReportBuilder
@@ -36,6 +37,10 @@ class EvaluationManager(object):
     current_time : str
         Current timestamp, used to name the output folder.
 
+    output_dir : str or pathlib.Path, optional
+        Reserved run directory shared with logs and replay artifacts. When
+        omitted, use the legacy scenario-and-timestamp output location.
+
     Attributes
     ----------
     eval_save_path : str
@@ -43,12 +48,16 @@ class EvaluationManager(object):
 
     """
 
-    def __init__(self, cav_world: CavWorld, script_name: str, current_time: str) -> None:
+    def __init__(self, cav_world: CavWorld, script_name: str, current_time: str, output_dir: str | Path | None = None) -> None:
         self.cav_world = cav_world
 
         current_path = os.path.dirname(os.path.realpath(__file__))
 
-        self.eval_save_path = os.path.join(current_path, "../../../simulation_output/evaluation_outputs", f"{script_name}_{current_time}")
+        self.eval_save_path = (
+            str(output_dir)
+            if output_dir is not None
+            else os.path.join(current_path, "../../../simulation_output/evaluation_outputs", f"{script_name}_{current_time}")
+        )
         if not os.path.exists(self.eval_save_path):
             os.makedirs(self.eval_save_path)
 
@@ -72,6 +81,31 @@ class EvaluationManager(object):
         scenario_report = self.scenario_eval(scenario_metrics_collector)
         logger.info("Scenario evaluation done")
 
+        coperception_data = coperception_report.to_dict()
+
+        if coperception_model_manager is not None:
+            ap_metric = coperception_model_manager.metrics_collector.get_metric("ap_at_iou")
+
+            if isinstance(ap_metric, APAtIoUMetric):
+                final_metrics = ap_metric.get_final_metrics()
+                coperception_data["final_metrics"] = final_metrics
+                logger.info(
+                    "Final cooperative perception metrics, confidence >= %.2f",
+                    final_metrics["confidence_threshold"],
+                )
+
+                for iou, values in final_metrics["by_iou"].items():
+                    logger.info(
+                        "IoU=%s AP=%s TP=%d FP=%d FN=%d Precision=%s Recall=%s",
+                        iou,
+                        values["ap"],
+                        values["tp"],
+                        values["fp"],
+                        values["fn"],
+                        values["precision"],
+                        values["recall"],
+                    )
+
         json_save_path = os.path.join(self.eval_save_path, "report.json")
         with open(json_save_path, "w", encoding="utf-8") as output_file:
             json.dump(
@@ -79,7 +113,7 @@ class EvaluationManager(object):
                     "scenario": scenario_report.to_dict(),
                     "planning": planning_report.to_dict(),
                     "localization": localization_report.to_dict(),
-                    "coperception": coperception_report.to_dict(),
+                    "coperception": coperception_data,
                 },
                 output_file,
                 indent=2,

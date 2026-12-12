@@ -21,12 +21,14 @@ logger = logging.getLogger("cavise.opencda.opencda.core.attack.adversary_framewo
 class SnifferStage:
     """Passively observe outputs produced by selected service capabilities."""
 
+    persistent_effect = True
     stage_name = "sniffer"
     supported_capabilities = (
         Capability.REQUEST_OBSERVE,
         Capability.REQUEST_SUBMIT,
         Capability.RESPONSE_OBSERVE,
         Capability.RESPONSE_SUBMIT,
+        Capability.COMMAND_OBSERVE,
         Capability.COMMAND_SUBMIT,
         Capability.STATE_OBSERVE,
     )

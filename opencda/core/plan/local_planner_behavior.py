@@ -208,6 +208,12 @@ class LocalPlanner(object):
         """
         return self._history_buffer
 
+    def refill_waypoint_buffer(self):
+        """Fill the local buffer from the remaining route when below its threshold."""
+        if len(self._waypoint_buffer) < self.waypoint_update_freq:
+            while self.waypoints_queue and len(self._waypoint_buffer) < self._buffer_size:
+                self._waypoint_buffer.append(self.waypoints_queue.popleft())
+
     def generate_path(self):
         """
         Generate the smooth path using cubic spline.
@@ -228,12 +234,12 @@ class LocalPlanner(object):
 
         """
 
+        if not self._waypoint_buffer:
+            return [], [], [], []
+
         # used to save all key spline node
         x = []
         y = []
-
-        # pop out the waypoints that may damage driving performance
-        # self.buffer_filter()
 
         # [m] distance of each interpolated points
         ds = 0.1
@@ -396,7 +402,6 @@ class LocalPlanner(object):
             sample_resolution += current_speed * dt + 0.5 * acceleration * dt**2
             current_speed += acceleration * dt
 
-            # print(sample_resolution)
             if int(sample_resolution // ds - 1) >= len(rx):
                 sample_x = rx[-1]
                 sample_y = ry[-1]
@@ -434,7 +439,6 @@ class LocalPlanner(object):
             _, angle = cal_distance_angle(waypoint.transform.location, self._ego_pos.location, self._ego_pos.rotation.yaw)
 
             if angle > 90:
-                # print('delete waypoint!')
                 del self._waypoint_buffer[j]
                 continue
 
@@ -539,13 +543,7 @@ class LocalPlanner(object):
 
         self._target_speed = target_speed
 
-        # Buffering the waypoints. Always keep the waypoint buffer alive
-        if len(self._waypoint_buffer) < self.waypoint_update_freq:
-            for i in range(self._buffer_size - len(self._waypoint_buffer)):
-                if self.waypoints_queue:
-                    self._waypoint_buffer.append(self.waypoints_queue.popleft())
-                else:
-                    break
+        self.refill_waypoint_buffer()
 
         # we will generate the trajectory only if it is not a following vehicle in the platooning
         if not trajectory and len(self._trajectory_buffer) < self.trajectory_update_freq and not following:

@@ -20,12 +20,14 @@ logger = logging.getLogger("cavise.opencda.opencda.core.attack.adversary_framewo
 class ReplayerStage:
     """Replay the previous outputs produced by the configured capability handlers."""
 
+    persistent_effect = True
     stage_name = "replayer"
     supported_capabilities = (
         Capability.REQUEST_OBSERVE,
         Capability.REQUEST_SUBMIT,
         Capability.RESPONSE_OBSERVE,
         Capability.RESPONSE_SUBMIT,
+        Capability.COMMAND_OBSERVE,
         Capability.COMMAND_SUBMIT,
     )
     default_capabilities = (Capability.RESPONSE_SUBMIT,)

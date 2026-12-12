@@ -12,3 +12,6 @@
 **/dist
 **/simulation_output
 **/venv
+
+# The OpenCDA build uses the CAVISE workspace as its context.
+carla/

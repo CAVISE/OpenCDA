@@ -1,0 +1,77 @@
+{
+  "vehicle.ambulance.ford": {
+    "class": "truck"
+  },
+  "vehicle.bh.crossbike": {
+    "class": "bicycle"
+  },
+  "vehicle.carlacola.actors": {
+    "class": "truck"
+  },
+  "vehicle.diamondback.century": {
+    "class": "bicycle"
+  },
+  "vehicle.dodge.charger": {
+    "class": "car"
+  },
+  "vehicle.dodgecop.charger": {
+    "class": "car"
+  },
+  "vehicle.firetruck.actors": {
+    "class": "truck"
+  },
+  "vehicle.fuso.mitsubishi": {
+    "class": "bus"
+  },
+  "vehicle.gazelle.omafiets": {
+    "class": "bicycle"
+  },
+  "vehicle.harley-davidson.low_rider": {
+    "class": "motorcycle"
+  },
+  "vehicle.kawasaki.ninja": {
+    "class": "motorcycle"
+  },
+  "vehicle.kia.niro": {
+    "class": "car"
+  },
+  "vehicle.lincoln.mkz": {
+    "class": "car"
+  },
+  "vehicle.mini.cooper": {
+    "class": "car"
+  },
+  "vehicle.nissan.patrol": {
+    "class": "car"
+  },
+  "vehicle.sprinter.mercedes": {
+    "class": "van"
+  },
+  "vehicle.taxi.ford": {
+    "class": "car"
+  },
+  "vehicle.tesla.model3": {
+    "class": "car"
+  },
+  "vehicle.ue4.audi.tt": {
+    "class": "car"
+  },
+  "vehicle.ue4.chevrolet.impala": {
+    "class": "car"
+  },
+  "vehicle.ue4.ford.crown": {
+    "class": "car"
+  },
+  "vehicle.ue4.ford.mustang": {
+    "class": "car"
+  },
+  "vehicle.ue4.mercedes.ccc": {
+    "class": "car"
+  },
+  "vehicle.vespa.zx125": {
+    "class": "motorcycle"
+  },
+  "vehicle.yamaha.yzf": {
+    "class": "motorcycle"
+  }
+}

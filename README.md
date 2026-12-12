@@ -11,6 +11,8 @@
   <a href="https://cavise.github.io/Documentation/opencda/index.html"><img alt="Documentation" src="https://img.shields.io/badge/docs-OpenCDA-9BFFCE?style=for-the-badge&logo=readthedocs&logoColor=D9E0EE&labelColor=1E202B" /></a>
   <a href="https://github.com/CAVISE/CAVISE"><img alt="CAVISE" src="https://img.shields.io/badge/CAVISE-main%20repository-9BFFCE?style=for-the-badge&logo=github&logoColor=D9E0EE&labelColor=1E202B" /></a>
   <a href="https://github.com/CAVISE/artery"><img alt="Artery" src="https://img.shields.io/badge/CAVISE-Artery-9BFFCE?style=for-the-badge&logo=github&logoColor=D9E0EE&labelColor=1E202B" /></a>
+  <a href="https://github.com/CAVISE/OpenCDA/actions/workflows/tests.yml"><img alt="Tests on main" src="https://img.shields.io/github/actions/workflow/status/CAVISE/OpenCDA/tests.yml?branch=main&amp;event=push&amp;style=for-the-badge&amp;label=Tests&amp;logo=githubactions&amp;logoColor=D9E0EE&amp;labelColor=1E202B" /></a>
+  <a href="https://github.com/CAVISE/OpenCDA/actions/workflows/pull_request.yml"><img alt="Checks on main" src="https://img.shields.io/github/actions/workflow/status/CAVISE/OpenCDA/pull_request.yml?branch=main&amp;event=push&amp;style=for-the-badge&amp;label=Checks&amp;logo=githubactions&amp;logoColor=D9E0EE&amp;labelColor=1E202B" /></a>
 </p>
 
 OpenCDA is a research and engineering framework for cooperative driving automation and other various applications built on top of CARLA and SUMO.
@@ -50,8 +52,8 @@ For full installation and launch instructions, use the CAVISE wiki:
 
 At a high level, the current fork expects:
 
-- CARLA `0.9.16`
-- Python `3.12` or higher
+- CARLA `1.0`
+- Python `3.12` (the Linux x86_64 CARLA wheel is cp312)
 - CUDA and support for GPU inside Docker runtime
 - the adjacent `opencood` repository installed as a Python package when cooperative perception is used
 
@@ -157,7 +159,8 @@ python3 opencda.py -t <scenario_name> [options]
 
 ### Core options
 
-- `-t, --test-scenario`: Required scenario name without the `.yaml` extension. The runner loads `opencda/scenario_testing/config_yaml/<scenario>.yaml` and merges it over `default.yaml`.
+- `-t, --test-scenario`: Required scenario name without the `.yaml` extension (unless `--replay-from` is used). The runner loads `opencda/scenario_testing/config_yaml/<scenario>.yaml` and merges it over `default.yaml`.
+- `--replay-from <run_dir>`: Reproduce a previous run from its `simulation_output/evaluation_outputs/<scenario>_<time>` folder. Launch options are restored from `run_manifest.json` and the final configuration from the saved `config.yaml`. Use this option on its own. To change experiment parameters, start a new run.
 - `--record`: Enable the CARLA recorder and per-actor sensor data dumping under `simulation_output/data_dumping/`.
 - `-v, --version`: Show the installed OpenCDA version and exit
 - `--free-spectator`: Leave the CARLA spectator camera under manual control.
@@ -189,7 +192,7 @@ CAPI v2 is the data exchange interface between OpenCDA and Artery. In this fork 
 - `--models-root`: Override the models checkout path.
 - `--models-repository`: Override the Git repository used for automatic fetching.
 - `--models-ref`: Branch or tag to clone; defaults to `main`.
-- `--no-auto-fetch-models`: Disable network access and fail when a requested bundle is absent locally.
+- `--no-auto-fetch-models`: Fail instead of fetching missing model or runtime asset bundles.
 - `--show-video-vis`: whether to show video visualization result
 - `--save-vis`: whether to save visualization result
 - `--save-npy`: whether to save prediction and gt result in npy_test file
@@ -252,7 +255,44 @@ python3 opencda.py \
 
 ### Output directories
 
-- `simulation_output/evaluation_outputs/`: JSON evaluation reports and generated metric plots
+- `simulation_output/evaluation_outputs/<scenario>_<time>/`: evaluation results and experiment configuration:
+
+  ```text
+  <scenario>_<time>/
+  ├── report.json, plots/, opencda.log.json
+  └── reproducibility/
+      ├── run_manifest.json   # scenario, launch arguments, model, status
+      ├── config.yaml         # final merged configuration with resolved interpolations
+      └── inputs/             # model config.yaml/meta.yaml and optional AdvCP configuration
+  ```
+
+  Run experiments using tested commits of each component. Include those commit
+  hashes when publishing results so others can use the same code.
+
+  Replay from the repository root:
+
+  ```bash
+  python opencda.py --replay-from <run_dir>
+  ```
+
+  Replay uses the saved final configuration, launch arguments and resolved local
+  model directory. Use `--replay-from` on its own to repeat the saved experiment.
+  Additional launch parameters are rejected. Start a new run if you want to change
+  the configuration. Each replay writes its results and log to a new directory
+  and keeps the original results intact.
+
+  Keep model weights, maps and other external inputs available and unchanged.
+  The saved model configurations and manifests are reference copies. Weights
+  are not copied or restored. Replay leaves checkouts and running simulators as
+  they are.
+
+  Replay uses the same scenario loader, model inference, seeding, sensor handling
+  and component lifecycle as a normal run. Simulation nondeterminism can still
+  produce different metrics or images. Compare `report.json` and `plots/` from
+  the original run and its replay to check the results.
+  Use configuration files without credentials or other sensitive data, since
+  they are copied into the run artifacts as supplied.
+
 - `simulation_output/coperception/`: cooperative perception predictions, visualizations, and results
 
 ### Repository map
@@ -353,3 +393,19 @@ python -m api
 For authenticated registration, on-demand status verification, durable execution results and
 API restart recovery, see [api/README.md](api/README.md). The external Runner API
 is OpenCDA; CARLA and SUMO remain private process adapters.
+
+## CARLA 1.0 image builds
+
+From the CAVISE root, build the core client with `./run.sh build opencda-minimal`
+or the PointPillar client with `./run.sh build opencda-cuda`. These builds download
+only the pinned Python wheel; they do not build or download the CARLA server.
+OpenCOOD must include the companion removal of its CARLA 0.9.16 requirement.
+
+The wheel URL and SHA-256 in `requirements.txt` identify the unmodified Linux
+cp312 wheel from the official CARLA 1.0 release, published in
+[CAVISE/carla Releases](https://github.com/CAVISE/carla/releases/tag/carla-1.0-python-api).
+A local Python environment can install it with `python -m pip install -r requirements.txt`.
+
+The default server image includes `Town10HD_Opt`. Town06 scenarios use
+`Town06_Opt`, which requires `./run.sh build carla-extended`. Server and client
+may run on separate hosts; configure the CARLA host when launching OpenCDA.
