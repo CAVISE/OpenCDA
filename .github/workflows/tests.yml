@@ -25,3 +25,42 @@ jobs:
       report-dir: reports
       upload-artifact: true
       artifact-name-prefix: pytest-junit
+
+  manager-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check out the Manager registration API
+        uses: actions/checkout@v6
+        with:
+          repository: CAVISE/cavise-manager
+          ref: 3d5803dccaa68ecae4999cdcda4d5bac2bf33a90
+          path: cavise-manager
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: cavise-manager/go.mod
+          cache-dependency-path: cavise-manager/go.sum
+
+      - name: Build Manager
+        working-directory: cavise-manager
+        run: go build -o "$RUNNER_TEMP/cavise-manager" ./cmd/cavise-manager
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Runner test dependencies
+        run: python -m pip install -r api/requirements.txt pytest
+
+      - name: Check enrollment, restart and revocation
+        env:
+          CAVISE_MANAGER_TEST_BINARY: ${{ runner.temp }}/cavise-manager
+        run: python -m pytest -q api/tests/manager_integration_test.py
