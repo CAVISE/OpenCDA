@@ -396,8 +396,9 @@ only the pinned Python wheel; they do not build or download the CARLA server.
 OpenCOOD must include the companion removal of its CARLA 0.9.16 requirement.
 
 The wheel URL and SHA-256 in `requirements.txt` identify the unmodified Linux
-cp312 wheel from the official CARLA 1.0 release. A local Python environment can
-install it with `python -m pip install -r requirements.txt`.
+cp312 wheel from the official CARLA 1.0 release, published in
+[CAVISE/carla Releases](https://github.com/CAVISE/carla/releases/tag/carla-1.0-python-api).
+A local Python environment can install it with `python -m pip install -r requirements.txt`.
 
 The default server image includes `Town10HD_Opt`. Town06 scenarios use
 `Town06_Opt`, which requires `./run.sh build carla-extended`. Server and client
