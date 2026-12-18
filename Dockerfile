@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 ARG CUDA_VERSION=13.0.3
 ARG CUDA_DEVEL_DIGEST=sha256:b7ae301dea2c162444795462ce17a05f6a516e5a75944b57af5b88540a1a2266
 ARG CUDA_RUNTIME_DIGEST=sha256:14f6d08d1cd4a96effbfe3101d0b56326f552c199d05e4979ee0bd616df5811b
@@ -20,11 +22,13 @@ ENV CAVISE_MODELS_ROOT=${HOME}/cavise/models
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20260816ubuntu0.24.04.* \
+        ca-certificates=20* \
         libsm6=2:1.2.* \
         libxext6=2:1.3.* \
         libxrender1=1:0.9.* \
         libvulkan1=1.3.* \
+        libegl1=1.7.* \
+        libusb-1.0-0=2:1.0.* \
         libgl1=1.7.* \
         mesa-vulkan-drivers=25.2.* \
         libjpeg-turbo8=2.1.* \
@@ -78,7 +82,7 @@ ENV PATH="/opt/protobuf-build-venv/bin:${PATH}"
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20260816ubuntu0.24.04.* \
+        ca-certificates=20* \
         curl=8.5.* \
         python3=3.12.* \
         python3-venv=3.12.* \
@@ -125,7 +129,7 @@ ENV PATH="/opt/cuda-build-venv/bin:${PATH}"
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates=20260816ubuntu0.24.04.* \
+        ca-certificates=20* \
         python3=3.12.* \
         python3-dev=3.12.* \
         python3-venv=3.12.* \
