@@ -1,8 +1,8 @@
-"""Replay previously observed service outputs."""
+"""Replay previous outputs or schedule complete messages by simulation tick."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import partial
 import logging
 from typing import Any
@@ -13,12 +13,15 @@ from opencda.core.attack.adversary_framework.models import AttackStageResult, St
 from opencda.core.attack.adversary_framework.stage_registry import AttackStageRegistry
 from opencda.core.attack.adversary_framework.utils import RestoreCallback, install_output_interceptor, log_stage_object_transition, safe_clone
 
+from .config import SchedulerConfig
+from .scheduler import MessageScheduler
+
 logger = logging.getLogger("cavise.opencda.opencda.core.attack.adversary_framework.stages.replayer")
 
 
 @AttackStageRegistry.register
 class ReplayerStage:
-    """Replay the previous outputs produced by the configured capability handlers."""
+    """Replay previous batches, or schedule messages when params are supplied."""
 
     persistent_effect = True
     stage_name = "replayer"
@@ -31,12 +34,24 @@ class ReplayerStage:
         Capability.COMMAND_SUBMIT,
     )
     default_capabilities = (Capability.RESPONSE_SUBMIT,)
-    description = "Replays the previous output observed on the configured capability handlers."  # noqa: DC01
+    description = "Replays previous outputs or schedules messages by simulation tick."  # noqa: DC01
 
-    def __init__(self, capabilities: Sequence[Capability]) -> None:
+    def __init__(self, capabilities: Sequence[Capability], params: Mapping[str, Any] | None = None) -> None:
         self.capabilities = tuple(capabilities)
+        self._config = SchedulerConfig.parse(params) if params is not None else None
+        self._tick: int | None = None
+        self._schedulers: dict[tuple[int, Capability], MessageScheduler] = {}
         self._restore_callbacks: list[RestoreCallback] = []
         self._previous_outputs_by_binding: dict[tuple[int, Capability], Any] = {}
+
+    def set_simulation_tick(self, tick: int) -> None:
+        """Receive the current tick before handlers run; never infer time from calls."""
+        if type(tick) is not int or tick < 0:
+            raise ValueError("Simulation tick must be a non-negative integer.")
+        if self._schedulers and self._tick is not None and tick < self._tick:
+            self.deactivate()
+            raise ValueError("Simulation tick cannot go backwards while a replayer is active.")
+        self._tick = tick
 
     def execute(self, services: Sequence[BehaviorService[Any, Any]]) -> AttackStageResult:
         self.deactivate()
@@ -48,14 +63,25 @@ class ReplayerStage:
                 reason="ReplayerStage received no target services.",
             )
 
-        for service in services:
-            for capability in self.capabilities:
-                restore_callback = install_output_interceptor(
-                    service,
-                    capability,
-                    rewrite_result=partial(self._replay_output, service, capability),
-                )
-                self._restore_callbacks.append(restore_callback)
+        try:
+            for service in services:
+                for capability in self.capabilities:
+                    key = (id(service), capability)
+                    if self._config is not None:
+                        if self._tick is None:
+                            raise RuntimeError("Scheduled replayer requires a simulation tick before activation.")
+                        if key in self._schedulers:
+                            continue
+                        self._schedulers[key] = MessageScheduler(self._config, self._tick)
+                    restore_callback = install_output_interceptor(
+                        service,
+                        capability,
+                        rewrite_result=partial(self._replay_output, service, capability),
+                    )
+                    self._restore_callbacks.append(restore_callback)
+        except Exception:
+            self.deactivate()
+            raise
 
         return AttackStageResult(
             stage_name=self.stage_name,
@@ -70,6 +96,9 @@ class ReplayerStage:
             restore_callback()
 
         self._previous_outputs_by_binding.clear()
+        for scheduler in self._schedulers.values():
+            scheduler.clear()
+        self._schedulers.clear()
 
     def _replay_output(
         self,
@@ -77,6 +106,12 @@ class ReplayerStage:
         capability: Capability,
         output: Any,
     ) -> Any:
+        if self._config is not None:
+            try:
+                return self._schedule_output(service, capability, output)
+            except Exception:
+                self.deactivate()
+                raise
         binding_key = (id(service), capability)
         previous_output = self._previous_outputs_by_binding.get(binding_key)
         self._previous_outputs_by_binding[binding_key] = safe_clone(output)
@@ -96,3 +131,22 @@ class ReplayerStage:
             after=replayed_output,
         )
         return replayed_output
+
+    def _schedule_output(self, service: BehaviorService[Any, Any], capability: Capability, output: Any) -> Any:
+        scheduler = self._schedulers[(id(service), capability)]
+        assert self._tick is not None
+        is_aim_response = service.service_type == "aim_client" and capability == Capability.RESPONSE_OBSERVE
+        # This binding returns (AIM message batch, current self-informer data).
+        messages = output[0] if is_aim_response else output
+        scheduled = scheduler.process(messages, self._tick)
+        result = (scheduled, output[1]) if is_aim_response else scheduled
+        log_stage_object_transition(
+            logger,
+            stage_name=self.stage_name,
+            action="scheduled",
+            service=service,
+            capability=capability,
+            before=output,
+            after=result,
+        )
+        return result

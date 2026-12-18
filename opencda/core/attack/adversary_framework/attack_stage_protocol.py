@@ -19,6 +19,11 @@ class AttackStage(Protocol):
     provide an idempotent ``deactivate()`` method. Installation success then
     leaves the stage ACTIVE until its stop trigger or attack termination.
     Other stages complete after execute() unless a stage stop trigger is set.
+
+    Stages using simulation time may provide ``set_simulation_tick(tick)``.
+    Scenario loops call it before behavior services; lifecycle evaluation also
+    supplies the activation tick before execute(). It must not execute handlers
+    or advance time based on their call count.
     """
 
     stage_name: str
