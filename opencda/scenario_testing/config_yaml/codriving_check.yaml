@@ -2,7 +2,7 @@ description: |-
   Content: This is the scenario testing configuration file for single vehicle full-stack system in town06 with co-simulation
 
 world:
-  town: Town06
+  town: Town06_Opt
 
 # First define the basic parameters of the vehicles
 vehicle_base:

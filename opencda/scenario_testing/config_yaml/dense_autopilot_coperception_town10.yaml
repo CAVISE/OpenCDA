@@ -5,7 +5,7 @@ description: |-
 
 
 world:
-  town: Town10HD
+  town: Town10HD_Opt
   sync_mode: true
   client_port: 2000
   fixed_delta_seconds: 0.1
@@ -19,7 +19,7 @@ world:
 
 blueprint:
   use_multi_class_bp: true
-  bp_meta_path: "opencda/assets/blueprint_meta/bbx_stats_0915.json"
+  bp_meta_path: "opencda/assets/blueprint_meta/bbx_stats_1_0.json"
   bp_class_sample_prob:
     car: 1        # 0.6
     truck: 0      # 0.14
