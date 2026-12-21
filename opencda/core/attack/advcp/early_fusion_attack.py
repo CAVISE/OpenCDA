@@ -337,7 +337,8 @@ class AdvCoperceptionEarlyFusionAttack:
         No-attacker fallback: run vanilla early-fusion inference and
         attach the (empty) AdvCP visualization context.
         """
-        return (*inference_utils.inference_early_fusion(batch_data, model, dataset), advcp_context)
+        pred_box_tensor, pred_score, gt_box_tensor = inference_utils.inference_early_fusion(batch_data, model, dataset)
+        return pred_box_tensor, pred_score, gt_box_tensor, advcp_context
 
     @staticmethod
     def _run_inference_with_attacked_memory(
