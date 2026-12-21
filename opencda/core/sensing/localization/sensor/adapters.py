@@ -112,7 +112,6 @@ class ImuSensor:
 
     @staticmethod
     def _clamp_vector(vector: carla.Vector3D) -> tuple[float, float, float]:
-        def clamp(value: float) -> float:
-            return max(-99.9, min(99.9, value))
-
-        return clamp(vector.x), clamp(vector.y), clamp(vector.z)
+        limit = 99.9
+        x, y, z = (max(-limit, min(limit, value)) for value in (vector.x, vector.y, vector.z))
+        return x, y, z
