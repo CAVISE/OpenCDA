@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from .success_condition import (
+    SuccessConditionSpec,
+    parse_success_conditions,
+)
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -112,8 +117,13 @@ class StageSpec:
     stage_stop_trigger: ConditionSpec | None = None
 
     def __post_init__(self) -> None:
-        if self.capabilities is not None and not self.capabilities:
-            raise ValueError("StageSpec must define at least one capability.")
+        if not isinstance(self.id, str) or not self.id.strip():
+            raise ValueError("Stage id must be a non-empty string.")
+        if self.capabilities is not None:
+            if not self.capabilities:
+                raise ValueError("StageSpec must define at least one capability.")
+            if len(set(self.capabilities)) != len(self.capabilities):
+                raise ValueError(f"Stage '{self.id}' defines duplicate capabilities.")
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> StageSpec:
@@ -128,7 +138,7 @@ class StageSpec:
             raise ValueError(f"Stage '{data.get('id', '<unknown>')}' has invalid 'params'; expected a mapping.")
 
         return cls(
-            id=str(data["id"]),
+            id=str(data["id"]) if data["id"] is not None else "",
             type=str(data["type"]),
             capabilities=(
                 tuple(Capability(str(capability)) for capability in configured_capabilities) if configured_capabilities is not None else None
@@ -150,6 +160,14 @@ class AttackSpec:
     stop_trigger: ConditionSpec | None = None
     targets: TargetSpec | None = None
     stages: tuple[StageSpec, ...] = ()
+    success_conditions: tuple[SuccessConditionSpec, ...] = ()
+
+    def __post_init__(self) -> None:
+        for condition in self.success_conditions:
+            matches = sum(stage.id == condition.stage_id for stage in self.stages)
+
+            if matches != 1:
+                raise ValueError(f"Condition must reference exactly one configured stage: {condition.stage_id!r}")
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> AttackSpec:
@@ -165,4 +183,5 @@ class AttackSpec:
             stop_trigger=ConditionSpec.from_dict(stop_trigger) if stop_trigger is not None else None,
             targets=TargetSpec.from_dict(targets) if targets is not None else None,
             stages=tuple(StageSpec.from_dict(stage) for stage in data.get("stages", ())),
+            success_conditions=parse_success_conditions(data.get("success_conditions", ())),
         )

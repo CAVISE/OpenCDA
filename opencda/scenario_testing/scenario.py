@@ -17,6 +17,7 @@ import opencda.scenario_testing.utils.cosim_api as sim_api
 import opencda.scenario_testing.utils.customized_map_api as map_api
 from opencda.core.application.platooning.platooning_manager import PlatooningManager
 from opencda.core.attack.adversary_framework import Attack, AttackManager, AttackSpec
+from opencda.core.attack.adversary_framework.evidence_export import export_evidence
 from opencda.core.common.agent_manager import AgentManager
 from opencda.core.common.cav_world import CavWorld
 from opencda.core.common.coperception_data_processor import CoperceptionDataProcessor
@@ -392,6 +393,8 @@ class Scenario:
 
             if opt.ticks and tick_number > opt.ticks:
                 break
+            for attack in self.attacks:
+                attack.history.tick = tick_number
             logger.debug(f"running: simulation tick: {tick_number}")
             self.scenario_manager.sumo_tick()
             carla_frame = self.scenario_manager.tick()
@@ -483,6 +486,8 @@ class Scenario:
 
             if opt.ticks and tick_number > opt.ticks:
                 break
+            for attack in self.attacks:
+                attack.history.tick = tick_number
             logger.debug(f"running: simulation tick: {tick_number}")
             carla_frame = self.scenario_manager.tick()
             world_frame = self.scenario_manager.capture_world_frame(carla_frame)
@@ -589,12 +594,60 @@ class Scenario:
         finally:
             finalization_failed = sys.exc_info()[0] is not None
             try:
+                pending_exports = self._planned_evidence_exports()
+            except Exception:
+                logger.exception("Failed to prepare evidence export.")
+                pending_exports = ()
+
+            try:
                 self._destroy_resources()
             except Exception:
                 if finalization_failed:
                     logger.exception("Resource cleanup also failed during scenario finalization.")
                 else:
                     raise
+            finally:
+                for attack, destination in pending_exports:
+                    try:
+                        export_evidence(attack, destination)
+                    except FileExistsError:
+                        logger.warning(
+                            "Evidence destination already exists: %s",
+                            destination,
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Failed to export recorded evidence to %s.",
+                            destination,
+                        )
+                    else:
+                        logger.info(
+                            "Execution evidence saved to %s.",
+                            destination,
+                        )
+
+    def _planned_evidence_exports(
+        self,
+    ) -> tuple[tuple[Attack, Path], ...]:
+        """Prepare evidence destinations before resource cleanup."""
+
+        attacks = tuple(getattr(self, "attacks", ()) or ())
+
+        if not attacks:
+            return ()
+
+        evaluation = getattr(self, "eval_manager", None)
+        output_dir = getattr(evaluation, "eval_save_path", None)
+
+        if not output_dir:
+            return ()
+
+        directory = Path(output_dir) / "attack_evidence"
+
+        if len(attacks) == 1:
+            return ((attacks[0], directory / "evidence.json"),)
+
+        return tuple((attack, directory / f"evidence_{index:03d}.json") for index, attack in enumerate(attacks, start=1))
 
     def _stop_runtime_sensors(self) -> None:
         vehicle_managers = chain(

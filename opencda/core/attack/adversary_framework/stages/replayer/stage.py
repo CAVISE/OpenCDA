@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 import logging
 from typing import Any
@@ -21,6 +21,7 @@ class ReplayerStage:
     """Replay the previous outputs produced by the configured capability handlers."""
 
     persistent_effect = True
+    command_observer: Callable[[Any, tuple[Any, ...], tuple[Any, ...], bool, int | None], int | None] | None = None
     stage_name = "replayer"
     supported_capabilities = (
         Capability.REQUEST_OBSERVE,
@@ -36,6 +37,7 @@ class ReplayerStage:
     def __init__(self, capabilities: Sequence[Capability]) -> None:
         self.capabilities = tuple(capabilities)
         self._restore_callbacks: list[RestoreCallback] = []
+        self._command_ticks: dict[tuple[int, Capability], int] = {}
         self._previous_outputs_by_binding: dict[tuple[int, Capability], Any] = {}
 
     def execute(self, services: Sequence[BehaviorService[Any, Any]]) -> AttackStageResult:
@@ -70,6 +72,7 @@ class ReplayerStage:
             restore_callback()
 
         self._previous_outputs_by_binding.clear()
+        self._command_ticks.clear()
 
     def _replay_output(
         self,
@@ -95,4 +98,15 @@ class ReplayerStage:
             before=output,
             after=replayed_output,
         )
+        if capability == Capability.COMMAND_OBSERVE:
+            # Forget stale timing even when observation is disabled or fails.
+            previous_tick = self._command_ticks.pop(binding_key, None)
+            observer = self.command_observer
+            if observer is not None and isinstance(output, tuple) and isinstance(replayed_output, tuple):
+                try:
+                    tick = observer(service, output, replayed_output, previous_output is not None, previous_tick)
+                    if tick is not None:
+                        self._command_ticks[binding_key] = tick
+                except Exception:
+                    logger.exception("Could not record command replay evidence.")
         return replayed_output

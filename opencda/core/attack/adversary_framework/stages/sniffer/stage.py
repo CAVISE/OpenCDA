@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from collections.abc import Sequence
 from functools import partial
 import logging
@@ -71,6 +73,8 @@ class SnifferStage:
             restore_callback = self._restore_callbacks.pop()
             restore_callback()
 
+    command_observer: Callable[[Any, Any], None] | None = None
+
     def _observe_output(
         self,
         service: BehaviorService[Any, Any],
@@ -84,6 +88,12 @@ class SnifferStage:
                 output=safe_clone(output),
             )
         )
+        if capability == Capability.COMMAND_OBSERVE and self.command_observer is not None:
+            try:
+                self.command_observer(service, output)
+            except Exception:
+                logger.exception("Command observation failed.")
+
         log_stage_object_transition(
             logger,
             stage_name=self.stage_name,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 import logging
 import random
@@ -34,6 +34,7 @@ class DropperStage:
     default_capabilities = (Capability.RESPONSE_SUBMIT,)
     description = "Drops outputs returned by the configured message capability handlers."  # noqa: DC01
     _default_drop_rate = 1.0
+    command_observer: Callable[[Any, tuple[Any, ...], tuple[Any, ...], tuple[int, ...]], None] | None = None
 
     def __init__(self, capabilities: Sequence[Capability], params: Mapping[str, Any] | None = None) -> None:
         self.capabilities = tuple(capabilities)
@@ -83,7 +84,17 @@ class DropperStage:
         capability: Capability,
         output: Any,
     ) -> Any:
-        dropped_output = self._drop_output_value(output)
+        observer = self.command_observer if capability == Capability.COMMAND_OBSERVE and isinstance(output, tuple) else None
+        if observer is None:
+            dropped_output = self._drop_output_value(output)
+        else:
+            removed: list[int] = []
+            dropped_output = self._drop_output_value(output, removed=removed)
+            try:
+                observer(service, output, dropped_output, tuple(removed))
+            except Exception:
+                logger.exception("Could not record filtered command evidence.")
+
         log_stage_object_transition(
             logger,
             stage_name=self.stage_name,
@@ -95,16 +106,27 @@ class DropperStage:
         )
         return dropped_output
 
-    def _drop_output_value(self, output: Any) -> Any:
+    def _drop_output_value(self, output: Any, *, removed: list[int] | None = None) -> Any:
         is_batch_output = self._is_batch_output(output)
         if self._drop_rate <= 0.0:
             if is_batch_output:
                 return tuple(output)
             return output
         if self._drop_rate >= 1.0:
+            if removed is not None:
+                removed.extend(range(len(output)))
             return ()
         if is_batch_output:
-            return tuple(item for item in output if not self._should_drop())
+            if removed is None:
+                return tuple(item for item in output if not self._should_drop())
+            # Record the decision at the original position, even for repeated references.
+            kept = []
+            for index, item in enumerate(output):
+                if self._should_drop():
+                    removed.append(index)
+                else:
+                    kept.append(item)
+            return tuple(kept)
         if self._should_drop():
             return ()
         return output

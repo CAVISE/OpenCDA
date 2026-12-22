@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, MutableSequence, Sequence
 from dataclasses import dataclass, is_dataclass
 from functools import partial
 import logging
@@ -35,6 +35,7 @@ class SpooferStage:
     """Rewrite configured fields on TransportMessage envelopes and payloads."""
 
     persistent_effect = True
+    command_observer: Callable[[Any, tuple[Any, ...], tuple[Any, ...], tuple[int, ...], tuple[int, ...]], None] | None = None
     stage_name = "spoofer"
     supported_capabilities = (
         Capability.REQUEST_SUBMIT,
@@ -88,7 +89,18 @@ class SpooferStage:
         capability: Capability,
         output: Any,
     ) -> Any:
-        spoofed_output = self._spoof_output_value(output)
+        observer = self.command_observer if capability == Capability.COMMAND_OBSERVE else None
+        if observer is not None and isinstance(output, tuple) and all(isinstance(item, TransportMessage) for item in output):
+            matches: list[bool] = []
+            spoofed_output = tuple(self._spoof_message(item, matches=matches) for item in output)
+            try:
+                matched_slots = tuple(i for i, applied in enumerate(matches) if applied)
+                # Rewrites preserve every input. The fourth argument lists dropped slots.
+                observer(service, output, spoofed_output, (), matched_slots)
+            except Exception:
+                logger.exception("Could not record command rewrite evidence.")
+        else:
+            spoofed_output = self._spoof_output_value(output)
         log_stage_object_transition(
             logger,
             stage_name=self.stage_name,
@@ -109,7 +121,7 @@ class SpooferStage:
             return [self._spoof_output_value(item) for item in output]
         return output
 
-    def _spoof_message(self, message: TransportMessage[Any]) -> TransportMessage[Any]:
+    def _spoof_message(self, message: TransportMessage[Any], *, matches: list[bool] | None = None) -> TransportMessage[Any]:
         rewritten_message: TransportMessage[Any] = message
         has_changes = False
 
@@ -125,6 +137,9 @@ class SpooferStage:
             spoofed_value = self._apply_operation(current_value, rewrite_rule)
             self._assign_path_value(rewritten_message, rewrite_rule.path, spoofed_value)
 
+        if matches is not None:
+            # An applicable rule can leave the final value unchanged. Count each occurrence once.
+            matches.append(has_changes)
         return rewritten_message
 
     @classmethod

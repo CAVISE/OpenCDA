@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import weakref
 import logging
 from typing import Any, Sequence, TYPE_CHECKING, cast
@@ -10,6 +11,7 @@ from opencda.core.application.behavior.capability import Capability, CapabilityB
 from opencda.core.application.behavior.registry import BehaviorServiceRegistry
 from opencda.core.application.behavior.transport_message import TransportMessage, BROADCAST_SERVICE_TYPE
 from opencda.core.application.behavior.types import Location
+from .decision import CommandDecision
 from .messages import MovementControllerRequestMessage
 from .types import MovementControllerState
 
@@ -42,6 +44,7 @@ class MovementController:
         self.priority = priority
         self._owner_ref: weakref.ReferenceType[AgentManager] | None = None
         self._target_location: Location | None = None
+        self._decision_listeners: list[Callable[[CommandDecision], None]] | None = None
 
     def _get_owner(self) -> AgentManager:
         owner_ref = self._owner_ref
@@ -91,16 +94,87 @@ class MovementController:
                 valid_messages.append(cast(TransportMessage[MovementControllerRequestMessage], message))
         return tuple(valid_messages)
 
+    def on_current_decision(
+        self,
+        listener: Callable[[CommandDecision], None],
+    ) -> None:
+        """Register a listener for the current processing call."""
+        if self._decision_listeners is not None:
+            self._decision_listeners.append(listener)
+
+    def _publish_decision(
+        self,
+        listeners: list[Callable[[CommandDecision], None]],
+        decision: CommandDecision,
+    ) -> None:
+        """Publish receiver evidence without changing control."""
+        for listener in listeners:
+            try:
+                listener(decision)
+            except Exception:
+                logger.exception("Decision listener failed.")
+
     def process(
         self, messages: Sequence[TransportMessage[MovementControllerRequestMessage | SelfInformerResponse]]
     ) -> tuple[TransportMessage[Any], ...]:
         owner = self._get_owner()
-        valid_messages = self._filter_messages(messages)
+        listeners: list[Callable[[CommandDecision], None]] = []
+        previous = self._decision_listeners
+        self._decision_listeners = listeners
+
+        try:
+            valid_messages = self._filter_messages(messages)
+        finally:
+            self._decision_listeners = previous
         self._target_location = None
 
         if len(valid_messages) > 0:
             # TODO: think what to do if multiple messages with different target positions are received - for now we just take the last one
-            request = valid_messages[-1].payload
+            selected_index = len(valid_messages) - 1
+            request = valid_messages[selected_index].payload
+
             self._target_location = request.target_location
-            owner.agent.control(target_speed=request.target_speed, target_location=request.target_location)
+
+            try:
+                owner.agent.control(
+                    target_speed=request.target_speed,
+                    target_location=request.target_location,
+                )
+
+            except Exception as exc:
+                if listeners:
+                    self._publish_decision(
+                        listeners,
+                        CommandDecision(
+                            owner.id,
+                            valid_messages,
+                            selected_index,
+                            "raised",
+                            type(exc).__name__,
+                        ),
+                    )
+                raise
+
+            if listeners:
+                self._publish_decision(
+                    listeners,
+                    CommandDecision(
+                        owner.id,
+                        valid_messages,
+                        selected_index,
+                        "returned",
+                    ),
+                )
+
+        elif listeners:
+            self._publish_decision(
+                listeners,
+                CommandDecision(
+                    owner.id,
+                    valid_messages,
+                    None,
+                    "empty",
+                ),
+            )
+
         return ()
