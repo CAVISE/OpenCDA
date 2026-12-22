@@ -407,6 +407,7 @@ class Scenario:
             self.scenario_manager.sumo_tick()
             carla_frame = self.scenario_manager.tick()
             world_frame = self.scenario_manager.capture_world_frame(carla_frame)
+            self.attack_manager.set_simulation_tick(self.attacks, tick_number)
 
             if not opt.free_spectator and (self.single_cav_list or self.platoon_list):
                 if len(self.single_cav_list) > 0:
@@ -497,6 +498,7 @@ class Scenario:
             logger.debug(f"running: simulation tick: {tick_number}")
             carla_frame = self.scenario_manager.tick()
             world_frame = self.scenario_manager.capture_world_frame(carla_frame)
+            self.attack_manager.set_simulation_tick(self.attacks, tick_number)
 
             if not opt.free_spectator and (self.single_cav_list or self.platoon_list):
                 if len(self.single_cav_list) > 0:

@@ -47,6 +47,16 @@ class AttackManager:
             attacks.append(attack)
         return attacks
 
+    @staticmethod
+    def set_simulation_tick(attacks: Iterable[Attack], tick: int) -> None:
+        """Publish time before service handlers, without evaluating triggers early."""
+        for attack in attacks:
+            try:
+                attack.set_simulation_tick(tick)
+            except Exception:
+                attack.mark_failed()
+                raise
+
     def evaluate(
         self,
         attacks: Iterable[Attack],
