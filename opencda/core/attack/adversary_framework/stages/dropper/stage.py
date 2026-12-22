@@ -40,7 +40,7 @@ class DropperStage:
 
     def __init__(self, capabilities: Sequence[Capability], params: Mapping[str, Any] | None = None) -> None:
         if params is not None:
-            check_config_keys(params, {"drop_rate", "seed"})
+            check_config_keys(params, {"drop_rate", "seed", "message_filter"})
         self.capabilities = tuple(capabilities)
         self._restore_callbacks: list[RestoreCallback] = []
         self._drop_rate = self._parse_drop_rate(params)
