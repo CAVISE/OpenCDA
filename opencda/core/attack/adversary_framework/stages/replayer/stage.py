@@ -157,7 +157,7 @@ class ReplayerStage:
             after=result,
         )
         return result
-      
+
     def _replay_filtered_output(self, binding_key: tuple[int, Capability], output: Any, message_filter: MessageFilter) -> Any:
         previous_messages = iter(self._previous_outputs_by_binding.get(binding_key, ()))
         current_messages: list[TransportMessage[Any]] = []
