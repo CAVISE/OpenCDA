@@ -17,6 +17,7 @@ from opencda.scenario_testing.types import NodeSnapshot
 
 from .attack import Attack
 from .condition_evaluator import CONDITION_VERBS, ORDERED_COMPARISONS, compare_value
+from .message_filter import MessageFilter
 from .models import AttackSpec, ConditionSpec, RuntimeStatus, StageRuntime, TriggerSourceSpec
 from .models.config_error import ConfigError
 from .stages.spoofer.stage import RewriteRule, SpooferStage
@@ -135,12 +136,41 @@ def validate_service_contracts(attack: Attack, services: Mapping[str, set[str]],
             raise ConfigError(f"{location}.{key}", f"No declared target service provides the required operations together ({operations}).")
         if isinstance(stage, SpooferStage):
             payloads = {payload for contract in compatible for capability in required if (payload := contract[capability]) is not None}
-            _validate_rewrites(stage.rewrite_rules, payloads, location, payload=True, dynamic_origin=origin if has_dynamic_bindings else None)
+            _validate_rewrites(
+                stage.rewrite_rules,
+                payloads,
+                location,
+                payload=True,
+                message_filter=stage.message_filter,
+                dynamic_origin=origin if has_dynamic_bindings else None,
+            )
 
 
 @dataclass(frozen=True)
 class _ConfiguredValue:
     value: Any
+
+
+def _initial_rewrite_types(schemas: set[type], message_filter: MessageFilter | None) -> dict[type, dict[tuple[str, ...], tuple[Any, ...]]]:
+    """Keep the original payload types that can pass the filter before the first rewrite."""
+    if message_filter is None:
+        return {schema: {} for schema in schemas}
+
+    matching = {}
+    for schema in schemas:
+        if message_filter.payload_type is not None and schema.__name__ != message_filter.payload_type:
+            continue
+        filtered_types = {}
+        for path, expected in message_filter.payload_fields:
+            # MessageFilter compares int and float by value but distinguishes bool from both.
+            allowed = (int, float) if type(expected) in (int, float) else (type(expected),)
+            variants = _field_types(schema, path)
+            filtered_types[path] = tuple(variant for variant in variants if variant in allowed or variant not in _BUILTIN_OPERAND_TYPES)
+            if not filtered_types[path]:
+                break
+        else:
+            matching[schema] = filtered_types
+    return matching
 
 
 def _rewritten_field_types(schema: type, path: tuple[str, ...], written: dict[tuple[str, ...], tuple[Any, ...]]) -> tuple[Any, ...]:
@@ -151,10 +181,19 @@ def _rewritten_field_types(schema: type, path: tuple[str, ...], written: dict[tu
 
 
 def _validate_rewrites(
-    rules: tuple[RewriteRule, ...], schemas: set[type], location: str, *, payload: bool, dynamic_origin: str | None = None
+    rules: tuple[RewriteRule, ...],
+    schemas: set[type],
+    location: str,
+    *,
+    payload: bool,
+    message_filter: MessageFilter | None = None,
+    dynamic_origin: str | None = None,
 ) -> None:
-    # Each message sees the rules in order. A previous rewrite can change the type used by a later one.
-    written: dict[type, dict[tuple[str, ...], tuple[Any, ...]]] = {schema: {} for schema in schemas}
+    # A rewrite to a field or its parent supersedes the filter's guarantee for later rules.
+    written = _initial_rewrite_types(schemas, message_filter)
+    if not written and dynamic_origin is None:
+        # A filter matching no declared service must not turn a valid path into a missing one.
+        written = {schema: {} for schema in schemas}
     for index, rule in enumerate(rules):
         if (rule.path[0] == "payload") != payload:
             continue

@@ -502,6 +502,77 @@ def test_arithmetic_on_an_optional_field_checks_every_declared_type():
     assert _prepare_for_services(stage, ["movement_controller"])
 
 
+def test_filtered_speed_rewrite_validates_and_only_changes_matching_commands():
+    from opencda.core.application.behavior.capability import Capability
+    from opencda.core.application.behavior.services.movement_controller import MovementControllerRequestMessage
+
+    stage = {**_rewrite("payload.target_speed"), "capabilities": "command.observe"}
+    stage["params"]["message_filter"] = {"payload_fields": {"target_speed": 5.0}}
+    stage["params"]["rewrites"][0]["operation"] = "multiply"
+    (attack,) = _prepare_for_services(stage, ["movement_controller"])
+
+    messages = tuple(
+        TransportMessage("A", "client", "A", "movement_controller", MovementControllerRequestMessage(speed, None)) for speed in (5.0, None, 10.0)
+    )
+    output = attack.stages[0]._spoof_output(Mock(), Capability.COMMAND_OBSERVE, messages)
+    assert [message.payload.target_speed for message in output] == [0.0, None, 10.0]
+
+
+@pytest.mark.parametrize("fields", [{"target_location": None}, {"target_speed": None}])
+def test_filter_allowing_null_speed_still_rejects_multiplication(fields):
+    stage = {**_rewrite("payload.target_speed"), "capabilities": "command.observe"}
+    stage["params"]["message_filter"] = {"payload_fields": fields}
+    stage["params"]["rewrites"][0]["operation"] = "multiply"
+    with pytest.raises(ValueError, match=r"rewrites\[0\]\.value:.*NoneType"):
+        _prepare_for_services(stage, ["movement_controller"])
+
+
+def test_numeric_filter_preserves_declared_operand_and_path_checks():
+    stage = {**_rewrite("payload.target_speed"), "capabilities": "command.observe"}
+    stage["params"]["message_filter"] = {"payload_fields": {"target_speed": 5}}
+    rule = stage["params"]["rewrites"][0]
+    rule.update(operation="multiply", value="5")
+    with pytest.raises(ValueError, match=r"rewrites\[0\]\.value:.*\(float\)"):
+        _prepare_for_services(stage, ["movement_controller"])
+    rule.update(path="payload.target_speeed", value=0)
+    with pytest.raises(ValueError, match=r"rewrites\[0\]\.path:"):
+        _prepare_for_services(stage, ["movement_controller"])
+
+
+@pytest.mark.parametrize(("path", "value"), [("payload.target_speed", None), ("payload", {"target_speed": None})])
+def test_prior_rewrite_overrides_the_filter_on_the_original_speed(path, value):
+    stage = {**_rewrite("payload.target_speed"), "capabilities": "command.observe"}
+    stage["params"]["message_filter"] = {"payload_fields": {"target_speed": 5.0}}
+    rules = stage["params"]["rewrites"]
+    rules[0]["operation"] = "multiply"
+    rules.insert(0, {"path": path, "value": value})
+    with pytest.raises(ValueError, match=r"rewrites\[1\]\.value:.*NoneType"):
+        _prepare_for_services(stage, ["movement_controller"])
+
+
+@pytest.mark.parametrize("message_filter", [{"payload_type": "SpeedCommand"}, {"payload_fields": {"enabled": True}}])
+def test_filter_excludes_incompatible_payload_schemas(monkeypatch, message_filter):
+    from opencda.core.application.behavior.capability import Capability
+
+    @dataclass
+    class SpeedCommand:
+        target_speed: float
+        enabled: bool
+
+    service = SimpleNamespace(capability_payloads={Capability.COMMAND_OBSERVE: SpeedCommand})
+    monkeypatch.setitem(BehaviorServiceRegistry._registry, "speed_controller", service)
+    stage = {**_rewrite("payload.target_speed"), "capabilities": "command.observe"}
+    stage["params"]["message_filter"] = message_filter
+    stage["params"]["rewrites"][0]["operation"] = "multiply"
+    assert _prepare_for_services(stage, ["movement_controller", "speed_controller"])
+
+
+def test_unmatched_filter_does_not_make_an_existing_rewrite_path_invalid():
+    stage = {**_rewrite("payload.target_speed"), "capabilities": "command.observe"}
+    stage["params"]["message_filter"] = {"payload_type": "OtherCommand"}
+    assert _prepare_for_services(stage, ["movement_controller"])
+
+
 @pytest.mark.parametrize(
     ("operation", "value", "valid"), [("add", 1, False), ("add", "-suffix", True), ("multiply", "1", False), ("multiply", 1, True)]
 )

@@ -58,7 +58,7 @@ class SpooferStage:
         self.rewrite_rules = self._parse_rewrite_rules(params)
         self.config_path = self.stage_name
         self._reported_missing: set[tuple[int, str]] = set()
-        self._message_filter = MessageFilter.from_params(params)
+        self.message_filter = MessageFilter.from_params(params)
 
     def execute(self, services: Sequence[BehaviorService[Any, Any]]) -> AttackStageResult:
         self.deactivate()
@@ -97,10 +97,10 @@ class SpooferStage:
         capability: Capability,
         output: Any,
     ) -> Any:
-        if self._message_filter is None:
+        if self.message_filter is None:
             spoofed_output = self._spoof_output_value(output)
         else:
-            spoofed_output = self._message_filter.transform_output(output, self._spoof_message)
+            spoofed_output = self.message_filter.transform_output(output, self._spoof_message)
         log_stage_object_transition(
             logger,
             stage_name=self.stage_name,
