@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 import logging
 from typing import Any
@@ -10,7 +10,8 @@ from typing import Any
 from opencda.core.application.behavior.behavior_service_protocol import BehaviorService
 from opencda.core.application.behavior.capability import Capability
 from opencda.core.application.behavior.transport_message import TransportMessage
-from opencda.core.attack.adversary_framework.message_filter import MessageFilter
+from opencda.core.attack.adversary_framework.command_accounting import ReplayOrigin
+from opencda.core.attack.adversary_framework.message_filter import FilterTrace, MessageFilter
 from opencda.core.attack.adversary_framework.models import AttackStageResult, Status
 from opencda.core.attack.adversary_framework.stage_registry import AttackStageRegistry
 from opencda.core.attack.adversary_framework.utils import RestoreCallback, install_output_interceptor, log_stage_object_transition, safe_clone
@@ -26,6 +27,7 @@ class ReplayerStage:
     """Replay previous batches, or schedule messages when params are supplied."""
 
     persistent_effect = True
+    command_observer: Callable[[Any, tuple[Any, ...], tuple[Any, ...], ReplayOrigin, tuple[int, ...] | None], int | None] | None = None
     stage_name = "replayer"
     supported_capabilities = (
         Capability.REQUEST_OBSERVE,
@@ -50,6 +52,7 @@ class ReplayerStage:
         self._tick: int | None = None
         self._schedulers: dict[tuple[int, Capability], MessageScheduler] = {}
         self._restore_callbacks: list[RestoreCallback] = []
+        self._command_ticks: dict[tuple[int, Capability], int] = {}
         self._previous_outputs_by_binding: dict[tuple[int, Capability], Any] = {}
 
     def set_simulation_tick(self, tick: int) -> None:
@@ -104,6 +107,7 @@ class ReplayerStage:
             restore_callback()
 
         self._previous_outputs_by_binding.clear()
+        self._command_ticks.clear()
         for scheduler in self._schedulers.values():
             scheduler.clear()
         self._schedulers.clear()
@@ -114,29 +118,56 @@ class ReplayerStage:
         capability: Capability,
         output: Any,
     ) -> Any:
+        binding_key = (id(service), capability)
+        observer = self.command_observer if capability == Capability.COMMAND_OBSERVE else None
+        trace = FilterTrace() if observer is not None and self._message_filter is not None else None
+        previous_output = self._previous_outputs_by_binding.get(binding_key)
         if self._config is not None:
             try:
-                return self._schedule_output(service, capability, output)
+                replayed_output = self._schedule_output(service, capability, output)
             except Exception:
                 self.deactivate()
                 raise
-        binding_key = (id(service), capability)
-        if self._message_filter is None:
-            previous_output = self._previous_outputs_by_binding.get(binding_key)
-            self._previous_outputs_by_binding[binding_key] = safe_clone(output)
-            replayed_output = output if previous_output is None else safe_clone(previous_output)
         else:
-            replayed_output = self._replay_filtered_output(binding_key, output, self._message_filter)
+            if self._message_filter is None:
+                self._previous_outputs_by_binding[binding_key] = safe_clone(output)
+                replayed_output = output if previous_output is None else safe_clone(previous_output)
+            else:
+                replayed_output = self._replay_filtered_output(binding_key, output, self._message_filter, trace)
 
-        log_stage_object_transition(
-            logger,
-            stage_name=self.stage_name,
-            action="replayed",
-            service=service,
-            capability=capability,
-            before=output,
-            after=replayed_output,
-        )
+            log_stage_object_transition(
+                logger,
+                stage_name=self.stage_name,
+                action="replayed",
+                service=service,
+                capability=capability,
+                before=output,
+                after=replayed_output,
+            )
+
+        if capability == Capability.COMMAND_OBSERVE:
+            # Only a stored batch replaces its clock. A filter miss retains the previous match.
+            stored = self._config is None and (
+                self._message_filter is None or self._previous_outputs_by_binding.get(binding_key) is not previous_output
+            )
+            previous_tick = self._command_ticks.pop(binding_key, None) if stored else None
+            if observer is not None and isinstance(output, tuple) and isinstance(replayed_output, tuple):
+                try:
+                    matched = None
+                    if self._config is not None:
+                        # Delayed or reordered output has no single input clock or safe positional pairing.
+                        origin = ReplayOrigin(None, None)
+                    elif trace is not None:
+                        matched = tuple(trace.matched)
+                        reused = matched[: len(previous_output)] if previous_output is not None else ()
+                        origin = ReplayOrigin(bool(reused), previous_tick, reused)
+                    else:
+                        origin = ReplayOrigin(previous_output is not None, previous_tick)
+                    tick = observer(service, output, replayed_output, origin, matched)
+                    if stored and tick is not None:
+                        self._command_ticks[binding_key] = tick
+                except Exception:
+                    logger.exception("Could not record command replay evidence.")
         return replayed_output
 
     def _schedule_output(self, service: BehaviorService[Any, Any], capability: Capability, output: Any) -> Any:
@@ -158,7 +189,9 @@ class ReplayerStage:
         )
         return result
 
-    def _replay_filtered_output(self, binding_key: tuple[int, Capability], output: Any, message_filter: MessageFilter) -> Any:
+    def _replay_filtered_output(
+        self, binding_key: tuple[int, Capability], output: Any, message_filter: MessageFilter, trace: FilterTrace | None = None
+    ) -> Any:
         previous_messages = iter(self._previous_outputs_by_binding.get(binding_key, ()))
         current_messages: list[TransportMessage[Any]] = []
 
@@ -169,7 +202,7 @@ class ReplayerStage:
 
         # Replace matching slots in traversal order. Keep the most recent batch
         # containing a match, including when unrelated traffic arrives in between.
-        result = message_filter.transform_output(output, replay_message)
+        result = message_filter.transform_output(output, replay_message, trace=trace)
         if current_messages:
             self._previous_outputs_by_binding[binding_key] = tuple(current_messages)
         return result

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .command_runtime import bind_command_observers
+
 import logging
 from typing import Any
 
@@ -10,6 +12,7 @@ from opencda.scenario_testing.types import SimulationSnapshot
 
 from .attack_stage_protocol import AttackStage
 from .condition_evaluator import evaluate_condition
+from .history import ExecutionHistory
 from .models import AttackSpec, AttackStageResult, RuntimeStatus, StageRuntime, Status
 from .models.config_error import ConfigError, at_config_path
 from .stage_registry import AttackStageRegistry
@@ -40,12 +43,14 @@ class Attack:
             stage_ids.add(stage_spec.id)
 
         self.attack_name = spec.name
+        self.history = ExecutionHistory(spec.name)
         self.spec = spec
         self.stages = stages
         self.is_active = False
         self.status = RuntimeStatus.INACTIVE
         self.previous_status = RuntimeStatus.INACTIVE
         self.stage_runtimes = tuple(StageRuntime(spec=stage_spec, stage=stage) for stage_spec, stage in zip(spec.stages, stages, strict=True))
+        bind_command_observers(self)
 
     @classmethod
     def from_spec(cls, spec: AttackSpec) -> Attack:
@@ -66,6 +71,8 @@ class Attack:
     def mark_started(self) -> None:
         """Start a fresh run, including after a previous terminal state."""
         if not self.is_active:
+            # Reset transitions belong to the new run, never to a closed activation.
+            self.history.start_activation()
             self.reset_runtime()
         self.is_active = True
         self._set_attack_status(RuntimeStatus.STARTED)
@@ -111,7 +118,7 @@ class Attack:
         raise KeyError(f"Attack '{self.attack_name}' does not define stage id '{stage_id}'.")
 
     def get_stage_history(self) -> tuple[AttackStageResult, ...]:
-        """Return accumulated stage results."""
+        """Return the latest result per stage. See history.events for chronological evidence."""
         return tuple(stage_runtime.last_result for stage_runtime in self.stage_runtimes if stage_runtime.last_result is not None)
 
     def should_start(
@@ -172,6 +179,7 @@ class Attack:
 
     def set_simulation_tick(self, tick: int) -> None:
         """Update stages that use simulation time, including before activation."""
+        self.history.tick = tick
         for stage in self.stages:
             set_tick = getattr(stage, "set_simulation_tick", None)
             if callable(set_tick):
@@ -222,7 +230,9 @@ class Attack:
                 if not self._should_start_stage(index, stage_runtime, previous_snapshot, current_snapshot):
                     continue
 
-                matched_services = tuple(match_services(available_services, stage_runtime.stage.capabilities))
+                matches = match_services(available_services, stage_runtime.stage.capabilities)
+                # The resolver can return the same instance more than once. Preserve distinct services and order.
+                matched_services = tuple({id(service): service for service in matches}.values())
                 if not matched_services:
                     configured_capabilities = ", ".join(capability.value for capability in stage_runtime.stage.capabilities)
                     fail_result = AttackStageResult(
@@ -352,6 +362,7 @@ class Attack:
 
     def _set_attack_status(self, status: RuntimeStatus) -> None:
         if self.status != status:
+            self.history.record("attack_status", status.value)
             logger.debug(
                 "Attack '%s' status changed: %s -> %s.",
                 self.attack_name,
@@ -363,6 +374,7 @@ class Attack:
 
     def _set_stage_status(self, stage_runtime: StageRuntime, status: RuntimeStatus) -> None:
         if stage_runtime.status != status:
+            self.history.record("stage_status", status.value, stage_runtime)
             logger.debug(
                 "Attack '%s' stage '%s' status changed: %s -> %s.",
                 self.attack_name,
@@ -374,6 +386,7 @@ class Attack:
         stage_runtime.status = status
 
     def _log_stage_result(self, stage_runtime: StageRuntime, stage_result: AttackStageResult) -> None:
+        self.history.record("stage_result", stage_result.status.value, stage_runtime, reason=stage_result.reason)
         log_message = "Attack '%s' stage '%s' emitted result: status=%s, stage_name=%s, reason=%s."
         log_args = (
             self.attack_name,

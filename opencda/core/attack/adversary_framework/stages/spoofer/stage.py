@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, MutableSequence, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from functools import partial
 import logging
@@ -11,7 +11,7 @@ from typing import Any
 from opencda.core.application.behavior.behavior_service_protocol import BehaviorService
 from opencda.core.application.behavior.capability import Capability
 from opencda.core.application.behavior.transport_message import TransportMessage
-from opencda.core.attack.adversary_framework.message_filter import MessageFilter, read_message_field, tokenize_message_path
+from opencda.core.attack.adversary_framework.message_filter import FilterTrace, MessageFilter, read_message_field, tokenize_message_path
 from opencda.core.attack.adversary_framework.models import AttackStageResult, Status
 from opencda.core.attack.adversary_framework.models.config_error import ConfigError, check_config_keys
 from opencda.core.attack.adversary_framework.stage_registry import AttackStageRegistry
@@ -41,6 +41,7 @@ class SpooferStage:
     """Rewrite configured fields on TransportMessage envelopes and payloads."""
 
     persistent_effect = True
+    command_observer: Callable[[Any, tuple[Any, ...], tuple[Any, ...], tuple[int, ...], tuple[int, ...]], None] | None = None
     stage_name = "spoofer"
     supported_capabilities = (
         Capability.REQUEST_SUBMIT,
@@ -97,7 +98,19 @@ class SpooferStage:
         capability: Capability,
         output: Any,
     ) -> Any:
-        if self.message_filter is None:
+        observer = self.command_observer if capability == Capability.COMMAND_OBSERVE else None
+        if observer is not None and isinstance(output, tuple) and all(isinstance(item, TransportMessage) for item in output):
+            applied: list[bool] = []
+            trace = FilterTrace()
+            message_filter = self.message_filter or MessageFilter()
+            spoofed_output = message_filter.transform_output(output, partial(self._spoof_message, matches=applied), trace=trace)
+            try:
+                # Only a rule with a reachable path counts, including a same-value rewrite.
+                matched = tuple(i for i, used in zip(trace.matched, applied, strict=True) if used)
+                observer(service, output, spoofed_output, (), matched)
+            except Exception:
+                logger.exception("Could not record command rewrite evidence.")
+        elif self.message_filter is None:
             spoofed_output = self._spoof_output_value(output)
         else:
             spoofed_output = self.message_filter.transform_output(output, self._spoof_message)
@@ -121,7 +134,7 @@ class SpooferStage:
             return [self._spoof_output_value(item) for item in output]
         return output
 
-    def _spoof_message(self, message: TransportMessage[Any]) -> TransportMessage[Any]:
+    def _spoof_message(self, message: TransportMessage[Any], *, matches: list[bool] | None = None) -> TransportMessage[Any]:
         rewritten_message: TransportMessage[Any] = message
         has_changes = False
 
@@ -155,6 +168,9 @@ class SpooferStage:
             except (TypeError, ValueError, AttributeError, IndexError, KeyError) as exc:
                 raise TypeError(f"{self.config_path}.params.rewrites[{index}].path: {exc}") from exc
 
+        if matches is not None:
+            # An applicable rule can leave the final value unchanged. Count each occurrence once.
+            matches.append(has_changes)
         return rewritten_message
 
     @classmethod

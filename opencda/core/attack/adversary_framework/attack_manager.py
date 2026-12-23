@@ -69,6 +69,7 @@ class AttackManager:
         results: list[AttackResult] = []
 
         for attack in attacks:
+            attack.history.tick = current_snapshot.tick
             if attack.is_active:
                 if attack.should_stop(previous_snapshot, current_snapshot):
                     stage_history = attack.get_stage_history()
@@ -101,6 +102,12 @@ class AttackManager:
                     attack_name=attack.attack_name,
                     status=Status.FAIL,
                     reason="Attack trigger fired, but no target services were resolved.",
+                )
+                attack.history.record(
+                    "target_resolution",
+                    attack_result.status.value,
+                    reason=attack_result.reason,
+                    outside_activation=True,
                 )
                 self._log_attack_result(attack_result)
                 results.append(attack_result)

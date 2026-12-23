@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 import logging
 import random
@@ -11,7 +11,7 @@ from typing import Any
 from opencda.core.application.behavior.behavior_service_protocol import BehaviorService
 from opencda.core.application.behavior.capability import Capability
 from opencda.core.application.behavior.transport_message import TransportMessage
-from opencda.core.attack.adversary_framework.message_filter import MessageFilter
+from opencda.core.attack.adversary_framework.message_filter import FilterTrace, MessageFilter
 from opencda.core.attack.adversary_framework.models import AttackStageResult, Status
 from opencda.core.attack.adversary_framework.models.config_error import ConfigError, at_config_path, check_config_keys
 from opencda.core.attack.adversary_framework.stage_registry import AttackStageRegistry
@@ -25,6 +25,7 @@ class DropperStage:
     """Replace selected message-producing outputs with an empty batch."""
 
     persistent_effect = True
+    command_observer: Callable[[Any, tuple[Any, ...], tuple[Any, ...], tuple[int, ...], tuple[int, ...]], None] | None = None
     stage_name = "dropper"
     supported_capabilities = (
         Capability.REQUEST_OBSERVE,
@@ -90,7 +91,16 @@ class DropperStage:
         capability: Capability,
         output: Any,
     ) -> Any:
-        if self._message_filter is None:
+        observer = self.command_observer if capability == Capability.COMMAND_OBSERVE else None
+        if observer is not None and isinstance(output, tuple) and all(isinstance(item, TransportMessage) for item in output):
+            trace = FilterTrace()
+            message_filter = self._message_filter or MessageFilter()
+            dropped_output = message_filter.transform_output(output, self._drop_matching_message, trace=trace)
+            try:
+                observer(service, output, dropped_output, tuple(trace.removed), tuple(trace.matched))
+            except Exception:
+                logger.exception("Could not record filtered command evidence.")
+        elif self._message_filter is None:
             dropped_output = self._drop_output_value(output)
         else:
             batch = tuple(output) if self._is_batch_output(output) and not isinstance(output, (tuple, list)) else output
