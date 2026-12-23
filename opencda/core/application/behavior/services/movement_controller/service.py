@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("cavise.opencda.opencda.core.application.behavior.services.aim_client")
 
+_DecisionListener = tuple[Callable[[CommandDecision], None], Callable[[], None] | None]
+
 
 @BehaviorServiceRegistry.register
 class MovementController:
@@ -44,7 +46,7 @@ class MovementController:
         self.priority = priority
         self._owner_ref: weakref.ReferenceType[AgentManager] | None = None
         self._target_location: Location | None = None
-        self._decision_listeners: list[Callable[[CommandDecision], None]] | None = None
+        self._decision_listeners: list[_DecisionListener] | None = None
 
     def _get_owner(self) -> AgentManager:
         owner_ref = self._owner_ref
@@ -97,20 +99,25 @@ class MovementController:
     def on_current_decision(
         self,
         listener: Callable[[CommandDecision], None],
+        *,
+        on_filter_error: Callable[[], None] | None = None,
     ) -> None:
-        """Register a listener for the current processing call."""
+        """Report this call's decision or, optionally, a failure before selection."""
         if self._decision_listeners is not None:
-            self._decision_listeners.append(listener)
+            self._decision_listeners.append((listener, on_filter_error))
 
     def _publish_decision(
         self,
-        listeners: list[Callable[[CommandDecision], None]],
-        decision: CommandDecision,
+        listeners: list[_DecisionListener],
+        decision: CommandDecision | None,
     ) -> None:
-        """Publish receiver evidence without changing control."""
-        for listener in listeners:
+        """A failed filter produces no decision, even for an empty input."""
+        for listener, on_filter_error in listeners:
             try:
-                listener(decision)
+                if decision is not None:
+                    listener(decision)
+                elif on_filter_error is not None:
+                    on_filter_error()
             except Exception:
                 logger.exception("Decision listener failed.")
 
@@ -118,14 +125,18 @@ class MovementController:
         self, messages: Sequence[TransportMessage[MovementControllerRequestMessage | SelfInformerResponse]]
     ) -> tuple[TransportMessage[Any], ...]:
         owner = self._get_owner()
-        listeners: list[Callable[[CommandDecision], None]] = []
+        listeners: list[_DecisionListener] = []
         previous = self._decision_listeners
         self._decision_listeners = listeners
 
         try:
-            valid_messages = self._filter_messages(messages)
-        finally:
-            self._decision_listeners = previous
+            try:
+                valid_messages = self._filter_messages(messages)
+            finally:
+                self._decision_listeners = previous
+        except Exception:
+            self._publish_decision(listeners, None)
+            raise
         self._target_location = None
 
         if len(valid_messages) > 0:

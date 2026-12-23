@@ -136,7 +136,12 @@ def _register_decision(
             replay=replay,
         )
         if record is not None:
-            controller.on_current_decision(lambda decision: record([decision]))
+            controller.on_current_decision(
+                lambda decision: record([decision]),
+                on_filter_error=lambda: history.record_command_gap(
+                    attack.get_stage_runtime(stage_id), tick=tick, activation=activation, reason="filter_failed"
+                ),
+            )
     except Exception:
         stage = attack.get_stage_runtime(stage_id)
         if activation and stage.status == RuntimeStatus.ACTIVE:
