@@ -1,6 +1,7 @@
 """Replay accounting with synthetic labels and a mock receiver."""
 
 from dataclasses import asdict, replace
+import json
 from unittest.mock import Mock, patch
 
 import pytest
@@ -10,6 +11,7 @@ from opencda.core.application.behavior.services.movement_controller import Movem
 from opencda.core.application.behavior.services.movement_controller.decision import CommandDecision
 from opencda.core.attack.adversary_framework import Status, install_output_interceptor
 from opencda.core.attack.adversary_framework.command_accounting import CommandCounts, measure_commands
+from opencda.core.attack.adversary_framework.evidence_export import evidence_json
 from opencda.core.common.agent_manager import AgentManager
 from opencda.scenario_testing.types import SimulationSnapshot
 from test.test_automatic_removal_evidence import _active, _batches, _one, _sample
@@ -223,3 +225,61 @@ def test_sniffer_has_no_replay_fields():
     with _active(kind="sniffer") as (attack, controller, _):
         _process(attack, controller, 1, "A")
         assert not {"source_tick", "replayed", "output_count", "unpaired", "selected_output_slot"}.intersection(asdict(_one(attack)))
+
+
+def _equals(metric, value):
+    return dict(stage_id="probe", metric=metric, verb="eq", value=value)
+
+
+@pytest.mark.parametrize(("previous", "current"), [("A", "BC"), ("AB", "C"), ("A", ""), ("", "B")])
+def test_unpaired_replay_does_not_prove_zero_modifications(previous, current):
+    observed = len(previous) + len(current)
+    accepted = 2 if previous else 0
+    conditions = [
+        _equals("observed", observed),
+        _equals("matched", observed),
+        _equals("accepted", accepted),
+        _equals("modified", 0),
+        _equals("accepted_modified", 0),
+    ]
+    with _active(kind="replayer", conditions=conditions) as (attack, controller, owner):
+        _process(attack, controller, 1, previous)
+        _process(attack, controller, 2, current)
+        assert owner.agent.control.call_count == accepted
+        batch = _batches(attack)[-1].command
+        assert batch.unpaired and batch.replayed
+        assert batch.selected_source == (previous[-1] if previous else None)
+    report = json.loads(evidence_json(attack))["activations"][0]
+    results = report["conditions"]
+    assert [(r["actual"], r["verdict"]) for r in results[:3]] == [(observed, "met"), (observed, "met"), (accepted, "met")]
+    assert [(r["actual"], r["verdict"], r["reason"]) for r in results[3:]] == [(None, "inconclusive", "unpaired_replay")] * 2
+    assert report["verdict"] == "inconclusive"
+
+
+@pytest.mark.parametrize(("previous", "current", "expected"), [("A", "A", 0), ("A", "B", 1), ("", "", 0)])
+def test_paired_replay_still_reports_exact_modifications(previous, current, expected):
+    conditions = [_equals(metric, expected) for metric in ("modified", "accepted_modified")]
+    with _active(kind="replayer", conditions=conditions) as (attack, controller, _):
+        _process(attack, controller, 1, previous)
+        _process(attack, controller, 2, current)
+    report = json.loads(evidence_json(attack))["activations"][0]
+    assert [(r["actual"], r["verdict"]) for r in report["conditions"]] == [(expected, "met")] * 2
+
+
+def test_unpaired_replay_only_affects_its_own_activation():
+    conditions = [_equals(metric, 1) for metric in ("modified", "accepted_modified")]
+    with _active(kind="replayer", conditions=conditions) as (attack, controller, _):
+        _process(attack, controller, 1, "A")
+        _process(attack, controller, 2, "B")
+        _process(attack, controller, 3, "CD")
+        attack.mark_stopped()
+        attack.mark_started()
+        (result,) = attack.run_stage_lifecycle(None, SimulationSnapshot(tick=4), (controller,))
+        assert result.status == Status.SUCCESS
+        attack.mark_active()
+        _process(attack, controller, 5, "A")
+        _process(attack, controller, 6, "B")
+    first, second = json.loads(evidence_json(attack))["activations"]
+    assert first["stage_counts"]["probe"]["modified"] == 1
+    assert [(r["actual"], r["verdict"]) for r in first["conditions"]] == [(None, "inconclusive")] * 2
+    assert [(r["actual"], r["verdict"]) for r in second["conditions"]] == [(1, "met")] * 2

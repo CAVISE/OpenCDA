@@ -70,20 +70,21 @@ def evaluate_activation(
         activation=activation,
     )
 
-    # A scheduler can emit messages from several ticks. Selection is observable,
-    # but equal input and output lengths do not prove a positional correspondence.
-    scheduled_outputs = {
-        event.stage_id
+    # A receiver selection can be known without a comparable input slot.
+    # A scheduler tick with no output has no released commands to compare.
+    unpaired_reasons = {
+        event.stage_id: "unpaired_schedule" if event.command.replayed is None else "unpaired_replay"
         for event in history.events
-        if event.activation == activation
+        if event.kind == "command_batch"
+        and event.activation == activation
         and isinstance(event.command, ReplayCommandBatch)
-        and event.command.replayed is None
-        and event.command.output_count
+        and event.command.unpaired
+        and (event.command.replayed is not None or event.command.output_count)
     }
 
     return tuple(
-        ConditionResult(condition, None, EvidenceVerdict.INCONCLUSIVE, "unpaired_schedule")
-        if condition.stage_id in scheduled_outputs and condition.metric in ("modified", "accepted_modified")
+        ConditionResult(condition, None, EvidenceVerdict.INCONCLUSIVE, unpaired_reasons[condition.stage_id])
+        if condition.stage_id in unpaired_reasons and condition.metric in ("modified", "accepted_modified")
         else evaluate_command_condition(
             condition,
             stage_id=condition.stage_id,
