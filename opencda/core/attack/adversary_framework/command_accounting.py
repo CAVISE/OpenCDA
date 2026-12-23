@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -77,21 +77,22 @@ class FilteredCommandBatch(CommandBatch):
 
 @dataclass(frozen=True, slots=True)
 class ReplayOrigin:
-    """A prior invocation can be known even when its clock was unavailable."""
+    """A scheduled batch has no single origin. Filtered replay retains the exact reused slots."""
 
-    replayed: bool
+    replayed: bool | None
     source_tick: int | None
+    replayed_slots: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ReplayCommandBatch(CommandBatch):
-    """Only equal-sized batches admit a positional value comparison.
+    """Scheduled batches cannot be paired by position, even when their lengths agree.
 
     selected_output_slot always indexes the emitted batch. selected_slot can
     identify a current input position only when a comparison exists.
     """
 
-    replayed: bool
+    replayed: bool | None
     source_tick: int | None
     output_count: int
     unpaired: bool
@@ -108,6 +109,13 @@ class ReplayCommandBatch(CommandBatch):
         )
 
 
+@dataclass(frozen=True, slots=True)
+class FilteredReplayCommandBatch(ReplayCommandBatch):
+    """source_tick refers only to the reused slots when a batch mixes old and current messages."""
+
+    replayed_slots: tuple[int, ...]
+
+
 def measure_replay(
     *,
     owner_id: str,
@@ -115,25 +123,33 @@ def measure_replay(
     outputs: tuple[Command, ...],
     receipts: list[CommandDecision],
     origin: ReplayOrigin,
+    matched_slots: tuple[int, ...] | None = None,
 ) -> ReplayCommandBatch:
     """Validate selection against the emitted objects, including empty output."""
-    unpaired = len(inputs) != len(outputs)
-    if not origin.replayed and (unpaired or any(a is not b for a, b in zip(inputs, outputs, strict=True))):
+    all_inputs = tuple(range(len(inputs)))
+    matched = all_inputs if matched_slots is None else matched_slots
+    unpaired = origin.replayed is None or len(inputs) != len(outputs)
+    if origin.replayed_slots is None:
+        if matched != all_inputs:
+            raise ValueError("Whole-batch replay requires all input positions.")
+    elif unpaired or origin.replayed_slots != matched[: len(origin.replayed_slots)] or bool(origin.replayed_slots) != origin.replayed:
+        raise ValueError("Invalid filtered replay positions.")
+    if origin.replayed is False and (unpaired or any(a is not b for a, b in zip(inputs, outputs, strict=True))):
         raise ValueError("An initial pass-through must preserve each occurrence.")
 
-    # For different lengths validate only the output and receipt. There is
+    # Without a pairing validate only the output and receipt. There is
     # no input pairing, so a selection cannot establish a modification.
     receipt = _measure_paired_commands(
         owner_id=owner_id,
         inputs=outputs if unpaired else inputs,
         outputs=outputs,
-        matched_slots=tuple(range(len(outputs))),
+        matched_slots=tuple(range(len(outputs))) if unpaired else matched,
         receipts=receipts,
     )
-    return ReplayCommandBatch(
+    batch = ReplayCommandBatch(
         owner_id=owner_id,
         observed=len(inputs),
-        matched_slots=tuple(range(len(inputs))),
+        matched_slots=matched,
         modified_slots=() if unpaired else receipt.modified_slots,
         selected_slot=None if unpaired else receipt.selected_slot,
         selected_source=receipt.selected_source,
@@ -146,6 +162,9 @@ def measure_replay(
         unpaired=unpaired,
         selected_output_slot=receipt.selected_slot,
     )
+    if origin.replayed_slots is not None:
+        return FilteredReplayCommandBatch(**asdict(batch), replayed_slots=origin.replayed_slots)
+    return batch
 
 
 def measure_commands(

@@ -6,9 +6,10 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict
 
-from .command_accounting import CommandCounts
+from .command_accounting import CommandCounts, ReplayCommandBatch
 from .evidence_evaluator import (
     ConditionResult,
+    EvidenceVerdict,
     evaluate_command_condition,
 )
 from .history import ExecutionHistory
@@ -69,8 +70,21 @@ def evaluate_activation(
         activation=activation,
     )
 
+    # A scheduler can emit messages from several ticks. Selection is observable,
+    # but equal input and output lengths do not prove a positional correspondence.
+    scheduled_outputs = {
+        event.stage_id
+        for event in history.events
+        if event.activation == activation
+        and isinstance(event.command, ReplayCommandBatch)
+        and event.command.replayed is None
+        and event.command.output_count
+    }
+
     return tuple(
-        evaluate_command_condition(
+        ConditionResult(condition, None, EvidenceVerdict.INCONCLUSIVE, "unpaired_schedule")
+        if condition.stage_id in scheduled_outputs and condition.metric in ("modified", "accepted_modified")
+        else evaluate_command_condition(
             condition,
             stage_id=condition.stage_id,
             counts=totals.get(condition.stage_id),

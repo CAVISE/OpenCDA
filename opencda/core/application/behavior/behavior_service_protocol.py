@@ -20,7 +20,14 @@ class BehaviorService(Protocol[BehaviorServiceRequestT, BehaviorServiceResponseT
 
     @property
     def capability_bindings(self) -> CapabilityBindings:
-        """Return capability-to-callable bindings exposed by the service."""
+        """Return capability-to-callable bindings exposed by the service.
+
+        Message handlers must run every simulation tick during normal service
+        processing, even with an empty input/output batch. Scheduled interceptors
+        rely on these calls to release due messages without fresh input. Each
+        handler returns complete TransportMessages; AIMClient response.observe
+        additionally returns current self-informer data as a second group.
+        """
 
     def on_attach(self, owner: Any) -> None:
         """Initialize the service for a particular participant instance."""

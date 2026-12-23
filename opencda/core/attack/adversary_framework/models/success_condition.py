@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from .config_error import at_config_path
+
 
 SUPPORTED_METRICS = frozenset(
     {
@@ -84,4 +86,8 @@ def parse_success_conditions(
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
         raise ValueError("success_conditions must be a sequence.")
 
-    return tuple(SuccessConditionSpec.from_dict(item) for item in raw)
+    conditions = []
+    for index, item in enumerate(raw):
+        with at_config_path(f"[{index}]"):
+            conditions.append(SuccessConditionSpec.from_dict(item))
+    return tuple(conditions)

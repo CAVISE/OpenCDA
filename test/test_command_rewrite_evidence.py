@@ -94,9 +94,9 @@ def test_receipt_and_original_positions(inputs, matching, changed, accepted, acc
 def test_multiple_rules_count_the_final_difference_once(last, modified):
     with _scenario("temporary", last) as (attack, controller, _):
         stage = attack.get_stage_runtime("probe").stage
-        with patch.object(stage, "_path_exists", wraps=stage._path_exists) as check:
+        with patch.object(stage, "_apply_operation", wraps=stage._apply_operation) as apply_rule:
             controller.process((_envelope("initial"),))
-        assert check.call_count == 2
+        assert apply_rule.call_count == 2
         assert _one(attack).counts() == CommandCounts(1, 1, modified, 1, modified, 0)
 
 

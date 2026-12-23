@@ -69,9 +69,11 @@ def prepare_command_recording(
                     dropped_slots=dropped_slots,
                 )
             else:
-                if dropped_slots or matched_slots != tuple(range(len(inputs))):
-                    raise ValueError("Replay evidence requires the complete current batch.")
-                batch = measure_replay(owner_id=owner_id, inputs=inputs, outputs=outputs, receipts=receipts, origin=replay)
+                if dropped_slots:
+                    raise ValueError("Replay evidence cannot declare dropped slots.")
+                batch = measure_replay(
+                    owner_id=owner_id, inputs=inputs, outputs=outputs, receipts=receipts, origin=replay, matched_slots=matched_slots
+                )
 
             if history.tick != tick or history.activation != activation or stage.status != RuntimeStatus.ACTIVE:
                 if isinstance(batch, ReplayCommandBatch):
@@ -176,8 +178,8 @@ def bind_command_observers(attack: Attack) -> None:
                 controller: MovementController,
                 inputs: tuple[Command, ...],
                 outputs: tuple[Command, ...],
-                replayed: bool,
-                previous_tick: int | None,
+                origin: ReplayOrigin,
+                matched_slots: tuple[int, ...] | None,
                 *,
                 stage_id: str = runtime.spec.id,
             ) -> int | None:
@@ -192,7 +194,8 @@ def bind_command_observers(attack: Attack) -> None:
                     controller,
                     inputs,
                     outputs,
-                    replay=ReplayOrigin(replayed, previous_tick if replayed else tick),
+                    matched_slots=matched_slots,
+                    replay=replace(origin, source_tick=tick) if origin.replayed is False else origin,
                 )
                 return tick
 

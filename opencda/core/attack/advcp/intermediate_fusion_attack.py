@@ -184,7 +184,7 @@ class AdvCoperceptionIntermediateFusionAttack:
                     online=online_enabled,
                 )
                 if attack_result is None:
-                    return (*inference_utils.inference_intermediate_fusion(batch_data, model, dataset), advcp_context)
+                    attack_result = inference_utils.inference_intermediate_fusion(batch_data, model, dataset)
 
                 pred_box_tensor, pred_score, gt_box_tensor = attack_result
                 return pred_box_tensor, pred_score, gt_box_tensor, advcp_context
@@ -581,7 +581,8 @@ class AdvCoperceptionIntermediateFusionAttack:
                 AdvCPAttackHelper.resolve_batch_agent_ids(optimize_batch),
                 fusion_name="intermediate",
             )
-            return (*inference_utils.inference_intermediate_fusion(original_optimize_batch, model, dataset), None)
+            pred_box_tensor, pred_score, gt_box_tensor = inference_utils.inference_intermediate_fusion(original_optimize_batch, model, dataset)
+            return pred_box_tensor, pred_score, gt_box_tensor, None
 
         real_original_batch: Mapping[str, Any] | None = None
         real_batch: Mapping[str, Any] | None = None
@@ -600,7 +601,8 @@ class AdvCoperceptionIntermediateFusionAttack:
                     AdvCPAttackHelper.resolve_batch_agent_ids(real_batch),
                     fusion_name="intermediate",
                 )
-                return (*inference_utils.inference_intermediate_fusion(real_original_batch, model, dataset), None)
+                pred_box_tensor, pred_score, gt_box_tensor = inference_utils.inference_intermediate_fusion(real_original_batch, model, dataset)
+                return pred_box_tensor, pred_score, gt_box_tensor, None
 
         with torch.no_grad():
             _, optimize_spatial_features = cls._attack_forward(
@@ -737,7 +739,8 @@ class AdvCoperceptionIntermediateFusionAttack:
 
         if best_gt_box_tensor is None:
             inference_batch = real_original_batch if real_original_batch is not None else original_optimize_batch
-            return (*inference_utils.inference_intermediate_fusion(inference_batch, model, dataset), None)
+            pred_box_tensor, pred_score, gt_box_tensor = inference_utils.inference_intermediate_fusion(inference_batch, model, dataset)
+            return pred_box_tensor, pred_score, gt_box_tensor, None
 
         return best_pred_box_tensor, best_pred_score, best_gt_box_tensor, best_init_perturbation
 
@@ -887,7 +890,8 @@ class AdvCoperceptionIntermediateFusionAttack:
             )
 
         if not per_attacker:
-            return (*inference_utils.inference_intermediate_fusion(original_optimize_batch, model, dataset), {})
+            pred_box_tensor, pred_score, gt_box_tensor = inference_utils.inference_intermediate_fusion(original_optimize_batch, model, dataset)
+            return pred_box_tensor, pred_score, gt_box_tensor, {}
 
         optimize_target_boxes = torch.stack(
             [AdvCPAttackHelper.convert_box_for_model(b, dataset).to(device) for b in per_attacker[0]["optimize_boxes"]],
@@ -959,7 +963,8 @@ class AdvCoperceptionIntermediateFusionAttack:
 
         if best_gt_box is None:
             fallback = real_original_batch if real_original_batch is not None else original_optimize_batch
-            return (*inference_utils.inference_intermediate_fusion(fallback, model, dataset), {})
+            pred_box_tensor, pred_score, gt_box_tensor = inference_utils.inference_intermediate_fusion(fallback, model, dataset)
+            return pred_box_tensor, pred_score, gt_box_tensor, {}
 
         return best_pred_box, best_pred_score, best_gt_box, best_init_map
 
