@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping, Sequence, TypeVar
 from opencda.core.application.behavior.capability import Capability
 
 from .config_error import ConfigError, at_config_path, check_config_keys
+from .success_condition import SuccessConditionSpec, parse_success_conditions
 
 T = TypeVar("T")
 
@@ -189,8 +190,13 @@ class StageSpec:
     stage_stop_trigger: ConditionSpec | None = None
 
     def __post_init__(self) -> None:
-        if self.capabilities is not None and not self.capabilities:
-            raise ValueError("StageSpec must define at least one capability.")
+        if not isinstance(self.id, str) or not self.id.strip():
+            raise ValueError("Stage id must be a non-empty string.")
+        if self.capabilities is not None:
+            if not self.capabilities:
+                raise ValueError("StageSpec must define at least one capability.")
+            if len(set(self.capabilities)) != len(self.capabilities):
+                raise ConfigError("capabilities", f"Stage '{self.id}' defines duplicate capabilities.")
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> StageSpec:
@@ -227,13 +233,25 @@ class AttackSpec:
     stop_trigger: ConditionSpec | None = None
     targets: TargetSpec | None = None
     stages: tuple[StageSpec, ...] = ()
+    success_conditions: tuple[SuccessConditionSpec, ...] = ()
+
+    def __post_init__(self) -> None:
+        for index, condition in enumerate(self.success_conditions):
+            matches = sum(stage.id == condition.stage_id for stage in self.stages)
+
+            if matches != 1:
+                raise ConfigError(
+                    f"success_conditions[{index}].stage_id", f"Condition must reference exactly one configured stage: {condition.stage_id!r}"
+                )
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> AttackSpec:
         data = _mapping(data)
-        check_config_keys(data, {"name", "requirements", "start_trigger", "stop_trigger", "targets", "stages"})
+        check_config_keys(data, {"name", "requirements", "start_trigger", "stop_trigger", "targets", "stages", "success_conditions"})
         with at_config_path("stages"):
             stages = _parse_items(data.get("stages", ()), StageSpec.from_dict)
+        with at_config_path("success_conditions"):
+            success_conditions = parse_success_conditions(data.get("success_conditions", ()))
         return cls(
             name=_required_string(data, "name"),
             requirements=_optional(data, "requirements", ConditionSpec.from_dict),
@@ -241,4 +259,5 @@ class AttackSpec:
             stop_trigger=_optional(data, "stop_trigger", ConditionSpec.from_dict),
             targets=_optional(data, "targets", TargetSpec.from_dict),
             stages=stages,
+            success_conditions=success_conditions,
         )

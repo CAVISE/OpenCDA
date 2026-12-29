@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from typing import Any
 
@@ -34,6 +34,14 @@ def read_message_field(parent: Any, segment: str) -> Any:
     if segment.isdigit() and isinstance(parent, Sequence) and not isinstance(parent, (str, bytes, bytearray)):
         return parent[int(segment)]
     return getattr(parent, segment)
+
+
+@dataclass(slots=True)
+class FilterTrace:
+    """Original positions recorded in the same pass as filtering a flat batch."""
+
+    matched: list[int] = field(default_factory=list)
+    removed: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,28 +122,36 @@ class MessageFilter:
         self,
         output: Any,
         transform: Callable[[TransportMessage[Any]], TransportMessage[Any] | None],
+        *,
+        trace: FilterTrace | None = None,
     ) -> Any:
         """Transform matching messages in a single output or nested list/tuple batches."""
-        result = self._transform_output(output, transform)
+        result = self._transform_output(output, transform, trace)
         return () if result is _MISSING else result
 
     def _transform_output(
         self,
         output: Any,
         transform: Callable[[TransportMessage[Any]], TransportMessage[Any] | None],
+        trace: FilterTrace | None = None,
+        slot: int | None = None,
     ) -> Any:
         if isinstance(output, TransportMessage):
             if not self.matches(output):
                 return output
             result = transform(output)
+            if trace is not None and slot is not None:
+                trace.matched.append(slot)
+                if result is None:
+                    trace.removed.append(slot)
             return _MISSING if result is None else result
         if not isinstance(output, (tuple, list)):
             return output
 
         retained = []
         changed = False
-        for item in output:
-            result = self._transform_output(item, transform)
+        for index, item in enumerate(output):
+            result = self._transform_output(item, transform, trace if slot is None else None, index)
             changed |= result is not item
             if result is not _MISSING:
                 retained.append(result)
