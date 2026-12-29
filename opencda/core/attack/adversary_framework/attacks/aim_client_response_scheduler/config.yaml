@@ -1,0 +1,59 @@
+# Example settings, not defaults. Enable by attack name in the scenario YAML.
+attack:
+  name: aim_client_response_scheduler
+
+  start_trigger:
+    source:
+      kind: snapshot
+      node_type: rsu
+      service_type: aim_server
+      field: tracked_vehicle_count
+    verb: increased
+    value: 1
+
+  stop_trigger:
+    source:
+      kind: snapshot
+      node_type: rsu
+      service_type: aim_server
+      field: tracked_vehicle_count
+    verb: eq
+    value: 0
+
+  targets:
+    kind: service_state_field
+    source:
+      kind: snapshot
+      node_type: rsu
+      service_type: aim_server
+      field: tracked_vehicle_ids
+    resolve_to:
+      node_type: vehicle
+      service_type: aim_client
+
+  stages:
+    - id: scheduled_responses
+      type: replayer
+      capabilities:
+        - response.observe
+      params:
+        seed: 42
+        delay_ticks:
+          min: 1
+          max: 3
+        queue:
+          capacity: 100
+          overflow: drop_newest
+        replay:
+          enabled: true
+          interval_ticks: 5
+          selection: random
+          history:
+            capacity: 20
+            overflow: drop_oldest
+        duplication:
+          probability: 0.3
+          extra_copies:
+            min: 1
+            max: 2
+        reorder: shuffle

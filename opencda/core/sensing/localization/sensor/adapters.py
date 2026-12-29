@@ -106,9 +106,12 @@ class ImuSensor:
         if self is None:
             return
 
-        limits = (-99.9, 99.9)
-        self.accelerometer = tuple(
-            max(limits[0], min(limits[1], value)) for value in (event.accelerometer.x, event.accelerometer.y, event.accelerometer.z)
-        )
-        self.gyroscope = tuple(max(limits[0], min(limits[1], value)) for value in (event.gyroscope.x, event.gyroscope.y, event.gyroscope.z))
+        self.accelerometer = self._clamp_vector(event.accelerometer)
+        self.gyroscope = self._clamp_vector(event.gyroscope)
         self.compass = event.compass
+
+    @staticmethod
+    def _clamp_vector(vector: carla.Vector3D) -> tuple[float, float, float]:
+        limit = 99.9
+        x, y, z = (max(-limit, min(limit, value)) for value in (vector.x, vector.y, vector.z))
+        return x, y, z
