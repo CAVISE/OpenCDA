@@ -388,6 +388,12 @@ docker exec -it opencda bash
 python -m api
 ```
 
+## Manager Runner protocol
+
+For authenticated registration, on-demand status verification, durable execution results and
+API restart recovery, see [api/README.md](api/README.md). The external Runner API
+is OpenCDA; CARLA and SUMO remain private process adapters.
+
 ## CARLA 1.0 image builds
 
 From the CAVISE root, build the core client with `./run.sh build opencda-minimal`
