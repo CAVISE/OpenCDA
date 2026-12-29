@@ -12,7 +12,7 @@ import httpx
 from fastapi import HTTPException
 from api.state import Store
 
-logger = logging.getLogger("opencda.runner")
+logger = logging.getLogger("opencda.api.runner")
 
 
 class Runner:

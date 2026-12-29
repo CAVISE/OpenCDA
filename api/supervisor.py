@@ -16,7 +16,8 @@ def components_idle() -> bool:
     """Require confirmed cleanup of both internal adapters before releasing occupancy."""
     for name, default in (("CARLA", "http://carla:8080"), ("SUMO", "http://sumo:8080")):
         try:
-            with urlopen(os.environ.get(f"CAVISE_{name}_API_URL", default) + "/v1/status", timeout=5) as response:
+            base = os.environ.get(f"CAVISE_{name}_API_URL", default).rstrip("/")
+            with urlopen(base + "/v1/status", timeout=5) as response:
                 if json.load(response).get("state") not in {"IDLE", "STOPPED", "FAILED"}:
                     return False
         except (OSError, ValueError):

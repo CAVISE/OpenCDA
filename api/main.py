@@ -99,7 +99,9 @@ async def status() -> dict[str, Any]:
 @router.get("/tasks/{task_id}", response_model=Task)  # noqa: DC02 - FastAPI invokes this registered handler.
 async def task_status(task_id: str) -> dict[str, str]:
     """Return retained task observations, including across process restarts."""
-    row = runtime().store.db.execute("SELECT id, state FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    store = runtime().store
+    store.recover()
+    row = store.db.execute("SELECT id, state FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "Task result is not known")
     return dict(row)

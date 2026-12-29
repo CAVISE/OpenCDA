@@ -373,3 +373,33 @@ def test_cleanup_retries_only_retained_components(tmp_path, monkeypatch):
     assert calls.count("http://owned/v1/stop") == 2
     assert all(address.startswith("http://owned/") for address in calls)
     store.close()
+
+
+@pytest.mark.parametrize("state", ["PREPARING", "RUNNING"])
+def test_task_poll_recovers_missing_supervisor(client, state, tmp_path):
+    """Task polling detects lost ownership without a preceding status request."""
+    store = Store(tmp_path)
+    with store.db:
+        store.db.execute("INSERT INTO tasks(id, state, active) VALUES ('lost', ?, 1)", (state,))
+    store.close()
+    response = client.get("/v1/tasks/lost")
+    assert response.json() == {"id": "lost", "state": "UNKNOWN"}
+
+
+def test_components_idle_normalizes_adapter_urls(monkeypatch):
+    """Cleanup checks use the same paths as adapter startup."""
+    import io
+    from api import supervisor
+
+    monkeypatch.setenv("CAVISE_CARLA_API_URL", "http://carla/")
+    monkeypatch.setenv("CAVISE_SUMO_API_URL", "http://sumo/api//")
+    calls = []
+
+    def request(url, timeout):
+        calls.append(url)
+        return io.BytesIO(b'{"state":"IDLE"}')
+
+    monkeypatch.setattr(supervisor, "urlopen", request)
+    idle = supervisor.components_idle()
+    assert idle
+    assert calls == ["http://carla/v1/status", "http://sumo/api/v1/status"]
