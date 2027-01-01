@@ -1,14 +1,14 @@
 # Minimal dependencies to run the current unit tests fast in CI/act.
 # Add here only what tests truly need.
 
-cmake==4.4.5
+cmake==4.5.2
 
 # API lifecycle tests (including multipart configuration uploads)
-fastapi==0.165.0
+fastapi==0.170.1
 GitPython==3.2.1
 httpx==0.29.0
 
-lxml==6.2.0
+lxml==6.2.1
 # headless plotting
 matplotlib==3.11.2
 
@@ -18,16 +18,16 @@ networkx==3.7
 ninja==1.13.2
 
 # keep numpy pinned to avoid accidental numpy>=2 upgrades / binary incompat
-numpy==2.5.5
+numpy==2.6.0
 omegaconf==2.4.0
 
 # image I/O used by MLManager tests
 opencv-python-headless==5.1.0.95
-protobuf==7.36.2
+protobuf==7.37.1
 pytest==9.2.0
 pytest-mock==3.17.0
-python-multipart==0.0.34
-PyYAML==6.0.4
+python-multipart==0.0.37
+PyYAML==6.0.5
 pyzmq==27.3.0
 
 # used by KF/EKF tests
@@ -37,5 +37,5 @@ scipy==1.18.1
 shapely==2.2.0
 
 # optional but often useful in logs/utilities
-tqdm==4.70.1
-traci==1.28.0
+tqdm==4.70.2
+traci==1.29.0
