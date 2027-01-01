@@ -8,13 +8,13 @@ coloredlogs==15.0.1
 GitPython==3.2.1
 
 # Optimization & Convex Programming
-lxml==6.2.0
+lxml==6.2.1
 
 # Visualization & Logging
 matplotlib==3.11.2
 
 # Tools
-mypy==2.4.1
+mypy==2.5.0
 
 # Graphs & Networks
 networkx==3.7
@@ -26,23 +26,23 @@ open3d==0.20.0
 
 # Computer Vision & 3D Data
 opencv-python==5.1.0.95
-pandas==3.1.1
+pandas==3.1.2
 pillow==13.0.0
 
 # Protobuf Runtime
-protobuf==7.36.2
+protobuf==7.37.1
 
 # Multimedia & GUI
-pyyaml==6.0.4
+pyyaml==6.0.5
 pyzmq==27.3.0
 
 # Extra (YAML support)
 rich==15.0.0
 
 # Machine Learning & Deep Learning
-scikit-learn==1.9.1
+scikit-learn==1.10.0
 scipy==1.18.1
 shapely==2.2.0
-sumolib==1.28.0
+sumolib==1.29.0
 torch_geometric==2.8.1
-traci==1.28.0
+traci==1.29.0
